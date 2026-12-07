@@ -604,6 +604,7 @@ export class GameEngine {
       windowCounts: this.windowCounts,
       errors: this.errors,
       typeStats: this.typeStats,
+      judged: this.resolvedCount,
       totalJudgements: total
     };
   }

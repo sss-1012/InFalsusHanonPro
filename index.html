@@ -137,7 +137,13 @@
             </div>
             <div class="ah-right">
               <span id="total-sessions">有效结算 0 次</span>
-              <button id="clear-profile" class="mini-btn" title="清空已保存的能力与成长趋势">清空记录</button>
+              <span id="practiced-drills" class="ah-sub">已练 0 / 153 配置</span>
+              <div class="ah-actions">
+                <button id="export-profile" class="mini-btn" title="导出进度与设置为 JSON 备份">导出存档</button>
+                <button id="import-profile" class="mini-btn" title="从 JSON 备份恢复进度">导入存档</button>
+                <button id="clear-profile" class="mini-btn" title="清空已保存的能力与成长趋势">清空记录</button>
+                <input id="import-profile-file" type="file" accept=".json,application/json" hidden />
+              </div>
             </div>
           </div>
 

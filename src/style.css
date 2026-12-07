@@ -2074,3 +2074,31 @@ label,
   background: linear-gradient(90deg, #ff2e55, #ff6b81);
   box-shadow: 0 0 14px rgba(255, 58, 96, 0.85);
 }
+
+/* Persistence & practiced-drill progress badges */
+.ah-sub {
+  font-size: 11px;
+  color: #7ee8d8;
+  letter-spacing: 0.02em;
+}
+.ah-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  margin-top: 2px;
+}
+.dc-best {
+  margin-left: auto;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #64f5a8;
+  background: rgba(100, 245, 168, 0.14);
+  border: 1px solid rgba(100, 245, 168, 0.35);
+}
+.drill-card.is-practiced {
+  border-color: rgba(100, 245, 168, 0.28);
+}

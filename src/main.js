@@ -25,12 +25,16 @@ import { FINGERS } from './fingering.js';
 import {
   ABILITY_AXES,
   computeOverallScore,
+  exportProfileBackup,
   getAbilityRank,
   loadProfile,
+  loadProfileFromIdb,
+  parseProfileBackup,
   recordSessionAbility,
   renderRadarSvg,
   renderTrendSvg,
-  resetProfile
+  resetProfile,
+  saveProfile
 } from './profile.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -38,11 +42,12 @@ const $ = (sel) => document.querySelector(sel);
 let cfg = loadConfig(VALID_EXERCISE_IDS);
 let profile = loadProfile();
 let judgementColors = saveConfig(cfg);
-let activeCategory = 'all';
+let activeCategory = cfg.activeCategory || 'all';
 let activeTrendMetric = 'overall';
 let searchQuery = '';
 let listeningKeyLane = -1;
 let activePreviewId = cfg.selectedId || ALL_EXERCISES[0].id;
+let sessionRecorded = false;
 
 const audio = new AudioEngine();
 const stage = new StageRenderer($('#stage'));
@@ -215,6 +220,8 @@ function renderCategories() {
       btn.classList.toggle('active', activeCategory === c.id);
       btn.onclick = () => {
         activeCategory = c.id;
+        cfg.activeCategory = c.id;
+        judgementColors = saveConfig(cfg);
         renderCategories();
         renderLibrary();
       };
@@ -226,20 +233,23 @@ function renderCategories() {
 function renderLibrary() {
   const filtered = getFilteredExercises();
 
+  const practicedCount = filtered.filter((ex) => Boolean(profile.bestByDrill?.[ex.id])).length;
   $('#library-count').textContent = searchQuery.trim()
-    ? `全档匹配 ${filtered.length} 项`
-    : `${filtered.length} 项`;
+    ? `全档匹配 ${filtered.length} 项 · 已练 ${practicedCount}`
+    : `${filtered.length} 项 · 已练 ${practicedCount}`;
   const grid = $('#library');
 
   grid.replaceChildren(
     ...filtered.map((ex) => {
+      const best = profile.bestByDrill?.[ex.id];
       const btn = document.createElement('button');
-      btn.className = `drill-card cat-${ex.category}`;
+      btn.className = `drill-card cat-${ex.category}${best ? ' is-practiced' : ''}`;
       btn.classList.toggle('selected', cfg.selectedId === ex.id);
       btn.title = `${ex.song} (${ex.diff} ${ex.constant.toFixed(1)}) — ${ex.desc}`;
       btn.innerHTML = `
         <div class="dc-top">
           <span class="dc-code">${ex.code}</span>
+          ${best ? `<span class="dc-best">已练 ${best.acc.toFixed(1)}%</span>` : ''}
           <span class="dc-const">${ex.constant.toFixed(1)}</span>
         </div>
         <span class="dc-name">${ex.name}</span>
@@ -281,6 +291,10 @@ function renderAbilityStats() {
   rankEl.style.borderColor = rank.color;
   rankEl.style.background = rank.bg;
   $('#total-sessions').textContent = `有效结算 ${profile.totalSessions} 次`;
+  const totalPracticed = Object.keys(profile.bestByDrill || {}).length;
+  if ($('#practiced-drills')) {
+    $('#practiced-drills').textContent = `已练 ${totalPracticed} / ${ALL_EXERCISES.length} 配置`;
+  }
   $('#trend-count').textContent = `${profile.history.length} 次记录`;
 
   renderRadarSvg($('#radar-chart'), profile.scores);
@@ -333,6 +347,44 @@ $('#clear-profile').onclick = () => {
   $('#clear-profile').textContent = '清空记录';
   profile = resetProfile();
   renderAbilityStats();
+  renderLibrary();
+};
+
+$('#export-profile').onclick = () => {
+  const json = exportProfileBackup(profile, cfg);
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `InFalsusHanonPro-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+$('#import-profile').onclick = () => {
+  $('#import-profile-file').value = '';
+  $('#import-profile-file').click();
+};
+
+$('#import-profile-file').onchange = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const restored = parseProfileBackup(text);
+    profile = restored.profile;
+    saveProfile(profile);
+    if (restored.settings && restored.settings.selectedId && VALID_EXERCISE_IDS.has(restored.settings.selectedId)) {
+      cfg = { ...structuredClone(DEFAULTS), ...restored.settings };
+      activeCategory = cfg.activeCategory || 'all';
+      judgementColors = saveConfig(cfg);
+    }
+    hydrateAllControls();
+    setError('存档已成功导入并恢复！');
+    setTimeout(() => setError(''), 3000);
+  } catch (err) {
+    setError(`导入存档失败：${err?.message || '文件格式不正确'}`);
+  }
 };
 
 $('#drill-search').oninput = (e) => {
@@ -477,6 +529,7 @@ function renderJudgementEditor() {
       nameIn.maxLength = 20;
       nameIn.onchange = () => {
         win.name = nameIn.value.trim() || `LEVEL ${idx + 1}`;
+        judgementColors = saveConfig(cfg);
         renderJudgementEditor();
       };
 
@@ -490,6 +543,7 @@ function renderJudgementEditor() {
           Number(endIn.min),
           Math.min(Number(endIn.max), Math.round(Number(endIn.value) || Number(endIn.min)))
         );
+        judgementColors = saveConfig(cfg);
         renderJudgementEditor();
         updateSummary();
       };
@@ -500,6 +554,7 @@ function renderJudgementEditor() {
       delBtn.disabled = cfg.windows.length === 1;
       delBtn.onclick = () => {
         cfg.windows.splice(idx, 1);
+        judgementColors = saveConfig(cfg);
         renderJudgementEditor();
         updateSummary();
       };
@@ -520,6 +575,7 @@ function renderJudgementEditor() {
   missIn.maxLength = 20;
   missIn.onchange = () => {
     cfg.missName = missIn.value.trim() || DEFAULTS.missName;
+    judgementColors = saveConfig(cfg);
     renderJudgementEditor();
   };
   const missRange = document.createElement('span');
@@ -576,7 +632,10 @@ function renderJudgementEditor() {
         pt.style.left = `${(cfg.earlyProtection / zoom) * 100}%`;
         pt.firstChild.textContent = `x ${cfg.earlyProtection}`;
       };
-      pt.onpointerup = () => renderJudgementEditor();
+      pt.onpointerup = () => {
+        judgementColors = saveConfig(cfg);
+        renderJudgementEditor();
+      };
       axis.append(pt);
     }
   }
@@ -586,10 +645,12 @@ $('#early-enabled').onchange = (e) => {
   cfg.earlyProtection = e.target.checked
     ? Math.max(cfg.windows.at(-1).end + 1, Number($('#early-point').value) || 125)
     : null;
+  judgementColors = saveConfig(cfg);
   renderJudgementEditor();
 };
 $('#early-point').onchange = () => {
   cfg.earlyProtection = Number($('#early-point').value);
+  judgementColors = saveConfig(cfg);
   renderJudgementEditor();
 };
 $('#zoom').oninput = renderJudgementEditor;
@@ -600,6 +661,7 @@ $('#add-boundary').onclick = () => {
   }
   cfg.windows.push({ end: val, name: 'CUSTOM' });
   cfg.windows.sort((a, b) => a.end - b.end);
+  judgementColors = saveConfig(cfg);
   setError();
   renderJudgementEditor();
   updateSummary();
@@ -614,6 +676,7 @@ $('#reset-judgements').onclick = () => {
   $('#offset').value = cfg.offset;
   $('#wideJudgeMode').value = cfg.wideJudgeMode;
   $('#zoom').value = 200;
+  judgementColors = saveConfig(cfg);
   setError();
   renderJudgementEditor();
   updateSummary();
@@ -761,6 +824,8 @@ document.querySelectorAll('[data-default]').forEach((btn) => {
 document.querySelectorAll('[data-tab]').forEach((tabBtn) => {
   tabBtn.onclick = () => {
     listeningKeyLane = -1;
+    cfg.activeTab = tabBtn.dataset.tab;
+    judgementColors = saveConfig(cfg);
     document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b === tabBtn));
     document.querySelectorAll('.tab-content').forEach((sec) => {
       sec.hidden = sec.id !== `tab-${tabBtn.dataset.tab}`;
@@ -768,6 +833,16 @@ document.querySelectorAll('[data-tab]').forEach((tabBtn) => {
     setError();
   };
 });
+
+function restoreActiveTab() {
+  const target = cfg.activeTab || 'chart';
+  const btn = document.querySelector(`[data-tab="${target}"]`) || document.querySelector('[data-tab="chart"]');
+  if (!btn) return;
+  document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.tab-content').forEach((sec) => {
+    sec.hidden = sec.id !== `tab-${btn.dataset.tab}`;
+  });
+}
 
 $('#reset').onclick = () => {
   cfg = structuredClone(DEFAULTS);
@@ -1032,9 +1107,11 @@ function showResultsModal(snap) {
     noteRow.innerHTML = `<span>自动打歌演示</span><strong style="color:var(--muted)">不计入能力评估</strong>`;
     container.append(noteRow);
   } else {
+    sessionRecorded = true;
     const ex = EXERCISE_MAP[cfg.selectedId] || ALL_EXERCISES[0];
     const evalRes = recordSessionAbility(profile, { ex, snap, playRate: cfg.playRate });
     renderAbilityStats();
+    renderLibrary();
     const deltaSign = evalRes.delta > 0 ? '+' : '';
     const deltaCol = evalRes.delta >= 0 ? '#64f5a8' : '#ff8a9b';
     const card = document.createElement('div');
@@ -1057,8 +1134,30 @@ function showResultsModal(snap) {
   }
 }
 
+function flushActiveSessionProgress() {
+  saveConfig(cfg);
+  if (sessionRecorded || cfg.autoPlay) {
+    saveProfile(profile);
+    return;
+  }
+  if (engine.mode === 'playing' || engine.mode === 'paused' || engine.mode === 'resuming') {
+    const snap = engine.getHudSnapshot();
+    // Save manual Endless Loop or partial session progress once >= 8 notes were judged
+    if (snap && (snap.judged || 0) >= 8) {
+      sessionRecorded = true;
+      const ex = EXERCISE_MAP[cfg.selectedId] || ALL_EXERCISES[0];
+      recordSessionAbility(profile, { ex, snap, playRate: cfg.playRate });
+      renderAbilityStats();
+      renderLibrary();
+      return;
+    }
+  }
+  saveProfile(profile);
+}
+
 async function startSession() {
   if (!cfg.selectedId || !EXERCISE_MAP[cfg.selectedId]) return setError('请先选择一个练习谱面');
+  sessionRecorded = false;
   judgementColors = saveConfig(cfg);
   setError();
   try {
@@ -1105,9 +1204,13 @@ $('#pause').onclick = () => engine.pause();
 $('#resume').onclick = () => engine.resume();
 $('#restart').onclick = startSession;
 $('#back').onclick = () => {
+  flushActiveSessionProgress();
   for (const el of fingerPool) el.style.display = 'none';
   engine.backToSetup(cfg);
 };
+
+window.addEventListener('pagehide', flushActiveSessionProgress);
+window.addEventListener('beforeunload', flushActiveSessionProgress);
 $('#fullscreen').onclick = () => {
   if (document.fullscreenElement) {
     document.exitFullscreen().catch(() => {});
@@ -1217,6 +1320,24 @@ window.addEventListener('pointercancel', releasePointer);
 
 // ==================== MAIN LOOP ====================
 hydrateAllControls();
+restoreActiveTab();
+
+// Restore from IndexedDB backup if localStorage was cleared or behind
+loadProfileFromIdb().then((idbProfile) => {
+  if (!idbProfile) return;
+  const localSessions = profile.totalSessions || 0;
+  const idbSessions = idbProfile.totalSessions || 0;
+  const localDrills = Object.keys(profile.bestByDrill || {}).length;
+  const idbDrills = Object.keys(idbProfile.bestByDrill || {}).length;
+  if (idbSessions > localSessions || idbDrills > localDrills) {
+    profile = idbProfile;
+    saveProfile(profile);
+    renderAbilityStats();
+    renderLibrary();
+  } else if (localSessions > 0) {
+    saveProfile(profile);
+  }
+});
 
 let lastPerf = performance.now();
 function loop(now) {

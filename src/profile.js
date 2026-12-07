@@ -18,6 +18,66 @@
  */
 
 export const PROFILE_STORAGE_KEY = 'in-falsus-hanon-pro-profile-v1';
+const IDB_NAME = 'in-falsus-hanon-pro-db';
+const IDB_STORE = 'kv';
+const IDB_PROFILE_KEY = 'profile-v1';
+
+function openIdb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') return resolve(null);
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function saveProfileToIdb(profile) {
+  const db = await openIdb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put(profile, IDB_PROFILE_KEY);
+  } catch {
+    // ignore IDB write errors
+  }
+}
+
+export async function loadProfileFromIdb() {
+  const db = await openIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(IDB_PROFILE_KEY);
+      req.onsuccess = () => resolve(normalizeProfile(req.result));
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export function normalizeProfile(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.scores || typeof raw.scores !== 'object') return null;
+  const base = createEmptyProfile();
+  for (const a of ABILITY_AXES) {
+    base.scores[a.id] = Number(raw.scores[a.id]) || 0;
+  }
+  base.bestByDrill = raw.bestByDrill && typeof raw.bestByDrill === 'object' ? raw.bestByDrill : {};
+  base.history = Array.isArray(raw.history) ? raw.history.slice(-120) : [];
+  base.totalSessions = Number(raw.totalSessions) || base.history.length;
+  return base;
+}
 
 export const ABILITY_AXES = [
   { id: 'wide', label: '大小键', color: '#78f5ec' },
@@ -60,16 +120,8 @@ export function createEmptyProfile() {
 export function loadProfile() {
   try {
     const raw = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY));
-    if (raw && raw.scores && typeof raw.scores === 'object') {
-      const base = createEmptyProfile();
-      for (const a of ABILITY_AXES) {
-        base.scores[a.id] = Number(raw.scores[a.id]) || 0;
-      }
-      base.bestByDrill = raw.bestByDrill && typeof raw.bestByDrill === 'object' ? raw.bestByDrill : {};
-      base.history = Array.isArray(raw.history) ? raw.history.slice(-120) : [];
-      base.totalSessions = Number(raw.totalSessions) || base.history.length;
-      return base;
-    }
+    const norm = normalizeProfile(raw);
+    if (norm) return norm;
   } catch {
     // ignore corrupted storage
   }
@@ -82,12 +134,38 @@ export function saveProfile(profile) {
   } catch {
     // ignore quota errors
   }
+  // Async mirror to IndexedDB for extra durability
+  saveProfileToIdb(profile);
 }
 
 export function resetProfile() {
   const p = createEmptyProfile();
   saveProfile(p);
   return p;
+}
+
+export function exportProfileBackup(profile, cfg) {
+  return JSON.stringify(
+    {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      profile,
+      settings: cfg
+    },
+    null,
+    2
+  );
+}
+
+export function parseProfileBackup(jsonText) {
+  const parsed = JSON.parse(jsonText);
+  const candidate = parsed?.profile ? parsed.profile : parsed;
+  const norm = normalizeProfile(candidate);
+  if (!norm) throw new Error('无效的存档文件格式');
+  return {
+    profile: norm,
+    settings: parsed?.settings && typeof parsed.settings === 'object' ? parsed.settings : null
+  };
 }
 
 export function computeOverallScore(scores) {

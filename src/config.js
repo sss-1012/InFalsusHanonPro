@@ -73,6 +73,8 @@ export const VIEW_PRESETS = {
 export const DEFAULTS = {
   selectedId: 'chronomia3',
   pttTier: 'red',
+  activeCategory: 'all',
+  activeTab: 'chart',
   repeat: 2,
   bpm: 113,
   division: 16,
