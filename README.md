@@ -3,6 +3,9 @@
 > 面向 PC 音游 **《In Falsus》** 的 6K（`L Shift / A / S / D / F / Space`）硬核拆谱与技巧训练器。
 > 基于 Three.js 与 Web Audio API 构建，内置 **126 首 10.0–15.0 定数实谱拆解出的 153 套核心配置**，提供 PTT 分级练习、全局自动打歌、动态五指指法提示、实时倍速缩放、无尽循环血条生存与六维能力雷达成长体系。
 
+- **在线试玩（Cloudflare 节点，推荐）**：https://infalsushanonpro.shufangt7693.workers.dev/
+- **备用地址（GitHub Pages）**：https://sss-1012.github.io/InFalsusHanonPro/
+
 ---
 
 ## 核心特性
