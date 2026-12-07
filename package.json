@@ -1,0 +1,18 @@
+{
+  "name": "in-falsus-hanon-pro",
+  "version": "2.0.0",
+  "description": "6K rhythm-game pattern trainer for In Falsus with 153 core drills, Autoplay, 5-finger ergonomic hints, Endless HP survival, and 6-axis ability radar.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

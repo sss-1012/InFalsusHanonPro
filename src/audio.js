@@ -1,0 +1,218 @@
+/**
+ * In Falsus Hanon Pro — Low-Latency Web Audio Engine
+ * Supports melodic synth, wide-note harmonic shimmer, tactile hit clicks,
+ * hold tick pulses, and metronome.
+ */
+
+export class AudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.musicGain = null;
+    this.hitGain = null;
+    this.activeNodes = new Set();
+    this.noiseBuffer = null;
+  }
+
+  ensureContext(cfg) {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AudioCtx();
+      this.musicGain = this.ctx.createGain();
+      this.hitGain = this.ctx.createGain();
+      this.musicGain.connect(this.ctx.destination);
+      this.hitGain.connect(this.ctx.destination);
+      this._buildNoiseBuffer();
+    }
+    this.syncGains(cfg);
+    return this.ctx.resume();
+  }
+
+  _buildNoiseBuffer() {
+    const len = Math.floor(this.ctx.sampleRate * 0.04);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 2.5);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    this.noiseBuffer = buf;
+  }
+
+  syncGains(cfg) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.musicGain.gain.setValueAtTime(cfg.sound ? cfg.musicVolume : 0, now);
+    this.hitGain.gain.setValueAtTime(cfg.hitSound ? cfg.hitVolume : 0, now);
+  }
+
+  stopAll() {
+    for (const node of this.activeNodes) {
+      try {
+        node.stop();
+      } catch {
+        // already stopped
+      }
+      try {
+        node.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.activeNodes.clear();
+  }
+
+  playTone(midi, when, duration, gainScale, bus, cfg, harmonics = null) {
+    if (!this.ctx) return;
+    if (when < this.ctx.currentTime - 0.03) return;
+    if (cfg.volume * gainScale <= 0) return;
+    if (bus === 'music' && (!cfg.sound || cfg.musicVolume <= 0)) return;
+    if (bus === 'hit' && (!cfg.hitSound || cfg.hitVolume <= 0)) return;
+
+    const freq = 440 * Math.pow(2, (midi - 69) / 12);
+    if (freq > 18000) return;
+
+    const dest = bus === 'music' ? this.musicGain : bus === 'hit' ? this.hitGain : this.ctx.destination;
+    const env = this.ctx.createGain();
+    env.connect(dest);
+
+    const start = Math.max(when, this.ctx.currentTime);
+    const peak = cfg.volume * 0.16 * gainScale * (bus ? 1.85 : 1);
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(peak, start + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    const partials = harmonics || [
+      [1, 1.0],
+      [2, 0.25],
+      [3, 0.06]
+    ];
+
+    for (const [mult, amp] of partials) {
+      const osc = this.ctx.createOscillator();
+      const og = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq * mult;
+      og.gain.value = amp;
+      osc.connect(og);
+      og.connect(env);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+      this.activeNodes.add(osc);
+      osc.onended = () => {
+        osc.disconnect();
+        og.disconnect();
+        this.activeNodes.delete(osc);
+      };
+    }
+
+    setTimeout(() => {
+      try {
+        env.disconnect();
+      } catch {
+        // ignore
+      }
+    }, Math.max(40, (start + duration - this.ctx.currentTime) * 1000 + 120));
+  }
+
+  playMusicNote(note, when, stepMs, cfg) {
+    if (!cfg.sound || cfg.musicVolume <= 0) return;
+    const dur = note.isHold
+      ? Math.max(0.14, Math.min(1.6, note.duration / 1000 + 0.08))
+      : Math.max(0.09, Math.min(0.45, (stepMs / 1000) * 1.55));
+
+    if (note.isWide && note.midis.length > 1) {
+      // Play root + top harmony for wide notes
+      const scale = 0.72;
+      this.playTone(note.midis[0], when, dur, scale, 'music', cfg);
+      this.playTone(note.midis[note.midis.length - 1], when, dur, scale * 0.78, 'music', cfg);
+    } else {
+      this.playTone(note.midi, when, dur, 1.0, 'music', cfg);
+    }
+  }
+
+  playHitSound(note, cfg) {
+    if (!this.ctx || !cfg.hitSound || cfg.hitVolume <= 0 || cfg.volume <= 0) return;
+    const now = this.ctx.currentTime;
+    const mode = cfg.hitSoundType || 'hybrid';
+
+    if (mode === 'tick' || mode === 'hybrid') {
+      // Crisp arcade tap transient
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = note.isWide ? 2400 : note.isSide ? 1450 : 3200;
+        filter.Q.value = note.isWide ? 1.4 : 2.0;
+
+        const g = this.ctx.createGain();
+        const peak = cfg.volume * (note.isWide ? 0.42 : 0.3);
+        g.gain.setValueAtTime(peak, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+
+        src.connect(filter);
+        filter.connect(g);
+        g.connect(this.hitGain);
+        src.start(now);
+        src.stop(now + 0.038);
+      }
+
+      // Crisp tonal ping (gives wide notes a radiant crystalline chime!)
+      const pingFreq = note.isWide ? 1320 : note.isSide ? 540 : 880;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = note.isWide ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(pingFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(pingFreq * 0.55, now + 0.045);
+      g.gain.setValueAtTime(cfg.volume * (note.isWide ? 0.24 : 0.16), now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+      osc.connect(g);
+      g.connect(this.hitGain);
+      osc.start(now);
+      osc.stop(now + 0.06);
+
+      if (note.isWide) {
+        // Extra high crystalline shimmer for Wide Notes
+        const shimmer = this.ctx.createOscillator();
+        const sg = this.ctx.createGain();
+        shimmer.type = 'sine';
+        shimmer.frequency.setValueAtTime(1980, now);
+        sg.gain.setValueAtTime(cfg.volume * 0.12, now);
+        sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+        shimmer.connect(sg);
+        sg.connect(this.hitGain);
+        shimmer.start(now);
+        shimmer.stop(now + 0.095);
+      }
+    }
+
+    if (mode === 'piano' || mode === 'hybrid') {
+      const vol = mode === 'hybrid' ? 0.62 : 1.0;
+      this.playTone(note.midi - 12, now, 0.2, vol, 'hit', cfg);
+      if (note.isWide && note.midis.length > 1) {
+        this.playTone(note.midis[note.midis.length - 1] - 12, now, 0.22, vol * 0.65, 'hit', cfg);
+      }
+    }
+  }
+
+  playHoldTick(note, cfg) {
+    if (!this.ctx || !cfg.hitSound || cfg.hitVolume <= 0 || cfg.volume <= 0) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(note.isWide ? 1480 : 1120, now);
+    g.gain.setValueAtTime(cfg.volume * 0.065, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+    osc.connect(g);
+    g.connect(this.hitGain);
+    osc.start(now);
+    osc.stop(now + 0.03);
+  }
+
+  playMetronome(isDownbeat, when, cfg) {
+    if (!cfg.metronome) return;
+    this.playTone(isDownbeat ? 96 : 89, when, 0.04, 0.32, null, cfg, [[1, 1]]);
+  }
+}

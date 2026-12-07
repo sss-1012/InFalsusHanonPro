@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>In Falsus 哈农 Pro — 6K 进阶技巧训练室</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="stage"></div>
+
+  <header id="topbar">
+    <div class="brand-wrap">
+      <span class="brand-diamond"></span>
+      <span class="brand">In Falsus <em>哈农 PRO</em></span>
+      <span class="brand-sub">6-KEY WIDE &amp; HOLD STUDIO</span>
+    </div>
+    <div class="header-right">
+      <span class="status-pill"><i></i>LIVE 3D PREVIEW</span>
+      <button id="fullscreen" class="icon-btn" title="全屏切换" aria-label="全屏切换">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+          <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+          <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+          <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="setup">
+    <div class="preview-badge" id="preview-badge">
+      <span class="pb-tag" id="pb-tag">红框 · 11.1</span>
+      <div class="pb-info">
+        <strong id="pb-name">渐扩大小键二连</strong>
+        <small id="pb-song">Chronomia (FBD · 安小璃 11.1 · 113 BPM)</small>
+        <small id="pb-desc">正在轨道实时演示当前选中的实机谱面练习</small>
+      </div>
+    </div>
+
+    <aside class="settings">
+      <div class="tabs">
+        <button data-tab="chart" class="active">PTT 技巧</button>
+        <button data-tab="stats">能力成长</button>
+        <button data-tab="visual">视角视觉</button>
+        <button data-tab="judge">判定设置</button>
+        <button data-tab="keys">键位声音</button>
+      </div>
+
+      <div class="settings-scroll">
+        <!-- TAB 1: PTT 分级与专项技巧 -->
+        <section id="tab-chart" class="tab-content">
+          <div class="section-heading">
+            <h2>PTT 分级（红框 → 三星）</h2>
+            <span class="hint-chip">安小璃定数 10.0–16.0</span>
+          </div>
+          <div id="ptt-tiers" class="ptt-grid"></div>
+          <p id="tier-desc" class="tier-desc"></p>
+
+          <div class="section-heading mt-14">
+            <h2>实机谱面核心配置库</h2>
+            <span id="library-count">0 项</span>
+          </div>
+          <div class="search-row">
+            <input id="drill-search" type="text" placeholder="搜索曲名 / 技巧（如 Tokonagi、Chronophobia…）" />
+          </div>
+          <div id="cat-tabs" class="cat-tabs"></div>
+
+          <div id="drill-info" class="drill-info-box">
+            <div class="drill-info-top">
+              <span id="di-tag" class="mini-badge">11.1</span>
+              <strong id="di-name">渐扩大小键二连</strong>
+              <span id="di-bpm" class="di-bpm">原速 113 BPM</span>
+            </div>
+            <div id="di-song" class="di-song">来源谱面：Chronomia (FBD)</div>
+            <p id="di-desc">点击任意核心配置即可选中并在左侧 3D 轨道实时预览。</p>
+            <div id="di-fingering" class="di-fingering"></div>
+          </div>
+          <div id="library" class="drill-grid"></div>
+
+          <div class="grid2 mt-14">
+            <div class="readonly-stat">
+              <span class="rs-label">正/镜像各重复</span>
+              <strong id="repeat-display" class="rs-val">2 次</strong>
+            </div>
+            <div class="readonly-stat">
+              <span class="rs-label">练习 BPM（原曲固定）</span>
+              <strong id="bpm-display" class="rs-val">113 BPM</strong>
+            </div>
+          </div>
+
+          <div class="field">
+            <span>音符时值</span>
+            <div id="division" class="segmented"></div>
+          </div>
+
+          <div class="toggle-chips mt-14">
+            <label class="chip-toggle">
+              <input id="mirror" type="checkbox" />
+              <span>镜像翻转 Mirror</span>
+            </label>
+            <label class="chip-toggle">
+              <input id="loopMode" type="checkbox" />
+              <span>无尽循环 Loop</span>
+            </label>
+            <label class="chip-toggle">
+              <input id="showFingering" type="checkbox" checked />
+              <span>指法提示（五指）</span>
+            </label>
+            <label class="chip-toggle">
+              <input id="autoPlay" type="checkbox" />
+              <span>自动打歌 Auto</span>
+            </label>
+          </div>
+
+          <div class="field">
+            <span>演奏倍速（所有谱面均支持实时调速 / 指法 / 自动打歌）</span>
+            <div id="play-rate" class="segmented"></div>
+          </div>
+
+          <div class="summary">
+            <span id="note-count">0 NOTES</span>
+            <span id="breakdown-summary">小键 0 · 大键 0 · 长条 0</span>
+            <span id="duration">0:00</span>
+          </div>
+        </section>
+
+        <!-- TAB 2: 能力雷达与成长趋势 -->
+        <section id="tab-stats" class="tab-content" hidden>
+          <div class="ability-hero">
+            <div class="ah-left">
+              <span class="ah-label">综合能力评定</span>
+              <div class="ah-score-row">
+                <strong id="overall-score">0.0</strong>
+                <span id="overall-rank" class="rank-pill">请多加练习</span>
+              </div>
+            </div>
+            <div class="ah-right">
+              <span id="total-sessions">有效结算 0 次</span>
+              <button id="clear-profile" class="mini-btn" title="清空已保存的能力与成长趋势">清空记录</button>
+            </div>
+          </div>
+
+          <div class="section-heading mt-14">
+            <h2>六维能力雷达图</h2>
+            <span class="hint-chip">请多加练习 → 硬核</span>
+          </div>
+          <div id="radar-chart" class="radar-box"></div>
+          <div id="ability-list" class="ability-list"></div>
+
+          <div class="section-heading mt-16">
+            <h2>能力成长趋势图</h2>
+            <span id="trend-count">0 次记录</span>
+          </div>
+          <div id="trend-tabs" class="cat-tabs"></div>
+          <div id="trend-chart" class="trend-box"></div>
+        </section>
+
+        <!-- TAB 2: 视角视觉 -->
+        <section id="tab-visual" class="tab-content" hidden>
+          <div class="section-heading">
+            <h2>轨道视角预设</h2>
+            <span class="hint-chip">还原游戏透视</span>
+          </div>
+          <div id="view-presets" class="segmented"></div>
+
+          <div class="field">
+            <div class="slider-heading">
+              <label for="speed">流速 (SPEED)</label>
+              <input id="speed-number" type="number" min="0.50" max="12.00" step="0.05" aria-label="流速数值" />
+              <button data-default="speed" class="default-button">默认</button>
+            </div>
+            <input id="speed" type="range" min="0.50" max="12.00" step="0.05" />
+          </div>
+
+          <div class="field">
+            <div class="slider-heading">
+              <label for="slope">轨道倾角</label>
+              <output id="slope-value">18°</output>
+              <button data-default="slope" class="default-button">默认</button>
+            </div>
+            <input id="slope" type="range" min="0" max="90" step="1" />
+          </div>
+
+          <div class="field">
+            <div class="slider-heading">
+              <label for="wingAngle">两侧翼轨抬起角</label>
+              <output id="wingAngle-value">35°</output>
+              <button data-default="wingAngle" class="default-button">默认</button>
+            </div>
+            <input id="wingAngle" type="range" min="0" max="50" step="1" />
+          </div>
+
+          <div class="field">
+            <div class="slider-heading">
+              <label for="judgementZ">判定线位置（近 ← → 远）</label>
+              <output id="judgementZ-value">-5.2</output>
+              <button data-default="judgementZ" class="default-button">默认</button>
+            </div>
+            <input id="judgementZ" type="range" min="-7.0" max="2.0" step="0.1" />
+          </div>
+
+          <div class="field">
+            <div class="slider-heading">
+              <label for="farDistance">轨道远端纵深</label>
+              <output id="farDistance-value">86</output>
+              <button data-default="farDistance" class="default-button">默认</button>
+            </div>
+            <input id="farDistance" type="range" min="30" max="120" step="1" />
+          </div>
+
+          <div class="field">
+            <div class="slider-heading">
+              <label for="approachCurve">近快远慢曲线（透视加速）</label>
+              <output id="approachCurve-value">0.50</output>
+              <button data-default="approachCurve" class="default-button">默认</button>
+            </div>
+            <input id="approachCurve" type="range" min="0" max="1.6" step="0.05" />
+          </div>
+
+          <div class="visual-toggles mt-16">
+            <label class="toggle">
+              <span>两侧霓虹三角与星门背景</span>
+              <input id="showSideDecor" type="checkbox" checked />
+            </label>
+            <label class="toggle">
+              <span>击打爆裂与长条光效</span>
+              <input id="hitEffects" type="checkbox" checked />
+            </label>
+          </div>
+
+          <div class="legend-box">
+            <h3>物件图例（还原游戏本色）</h3>
+            <div class="legend-grid">
+              <div class="legend-item"><i class="swatch-note swatch-small"></i><span>中轨小单点 / 双柱蓝长条</span></div>
+              <div class="legend-item"><i class="swatch-note swatch-wide"></i><span>跨轨大单点 / 冰白薄荷青大长条（任意键可按/转键）</span></div>
+              <div class="legend-item"><i class="swatch-note swatch-left"></i><span>左翼 Shift 紫晶单点 / 双柱紫长条</span></div>
+              <div class="legend-item"><i class="swatch-note swatch-right"></i><span>右翼 Space 玫红单点 / 双柱红长条</span></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: 判定设置 -->
+        <section id="tab-judge" class="tab-content" hidden>
+          <div class="section-heading">
+            <h2>大键判定机制</h2>
+          </div>
+          <div class="field" style="margin-top:0">
+            <select id="wideJudgeMode">
+              <option value="any">任意覆盖键命中（In Falsus 原版）</option>
+              <option value="all">需按下全部覆盖键（严格多押训练）</option>
+            </select>
+            <p class="field-hint">
+              原版规则：跨 2~4 轨的大单点按任意覆盖键即可命中；大长条期间保持至少一个覆盖键按下即可平滑转键换手。
+            </p>
+          </div>
+
+          <div class="section-heading mt-14">
+            <h2>判定时间轴</h2>
+            <div class="axis-tools">
+              <button id="reset-judgements" class="mini-btn">恢复默认</button>
+              <label class="zoom">
+                缩放
+                <input id="zoom" type="range" min="150" max="600" step="10" value="200" />
+              </label>
+            </div>
+          </div>
+          <div id="axis"></div>
+
+          <div class="add-boundary">
+            <input id="new-boundary" type="number" min="1" max="2000" value="150" aria-label="新增端点毫秒数" />
+            <span>ms</span>
+            <button id="add-boundary" title="新增判定端点">+</button>
+          </div>
+          <p class="field-hint">拖动时间轴上的圆点可实时调整判定区间，或在下方直接修改名称与毫秒值。</p>
+
+          <div id="windows"></div>
+
+          <div class="protection-controls">
+            <label class="toggle">
+              <span>过早按键保护</span>
+              <input id="early-enabled" type="checkbox" checked />
+            </label>
+            <div class="protection-value">
+              <span>提前边界 x</span>
+              <input id="early-point" type="number" min="101" max="5000" step="1" value="125" />
+              <span>ms</span>
+            </div>
+            <p id="early-summary" class="field-hint"></p>
+          </div>
+
+          <label class="field">
+            输入偏移（ms，正值推迟判定）
+            <input id="offset" type="number" min="-300" max="300" step="1" value="0" />
+          </label>
+        </section>
+
+        <!-- TAB 4: 键位声音 -->
+        <section id="tab-keys" class="tab-content" hidden>
+          <h2>六轨键位映射</h2>
+          <p class="field-hint" style="margin-top:0">点击下方轨道按键后按下新键即可绑定（Esc 取消）。</p>
+          <div id="bindings"></div>
+
+          <div class="audio-control">
+            <label class="audio-heading" for="sound">
+              <input id="sound" type="checkbox" checked />
+              背景旋律音
+            </label>
+            <output id="musicVolume-value">85%</output>
+            <input id="musicVolume" type="range" min="0" max="1" step="0.01" value="0.85" />
+          </div>
+
+          <div class="audio-control">
+            <label class="audio-heading" for="hitSound">
+              <input id="hitSound" type="checkbox" checked />
+              命中打击音
+            </label>
+            <output id="hitVolume-value">95%</output>
+            <input id="hitVolume" type="range" min="0" max="1" step="0.01" value="0.95" />
+          </div>
+
+          <label class="field">
+            打击音风格
+            <select id="hitSoundType">
+              <option value="hybrid">音游清脆敲击 + 旋律和声（推荐）</option>
+              <option value="tick">纯街机清脆敲击（高准度读拍）</option>
+              <option value="piano">纯钢琴音高反馈（原版哈农）</option>
+            </select>
+          </label>
+
+          <label class="toggle">
+            <span>四分节拍器</span>
+            <input id="metronome" type="checkbox" />
+          </label>
+
+          <label class="field">
+            总音量
+            <output id="volume-value">35%</output>
+            <input id="volume" type="range" min="0" max="1" step="0.01" value="0.35" />
+          </label>
+
+          <label class="field">
+            重复移调方式
+            <select id="transpose">
+              <option value="diatonic">C 大调逐级移调</option>
+              <option value="whole">固定全音移调</option>
+              <option value="none">固定音高（不移调）</option>
+            </select>
+          </label>
+        </section>
+      </div>
+
+      <div class="settings-footer">
+        <p id="error" role="alert"></p>
+        <div class="footer-row">
+          <button id="reset" class="secondary">恢复默认</button>
+          <button id="start" class="primary">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
+              <polygon points="6 3 20 12 6 21 6 3" />
+            </svg>
+            <span>开始练习</span>
+            <em id="start-meta">113 BPM</em>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="scene-caption">
+      <span>IN FALSUS // FLOOR + WING + WIDE PRACTICE</span>
+      <span>LEFT HAND 6K · SHIFT / A S D F / SPACE</span>
+    </div>
+  </main>
+
+  <!-- IN-GAME HUD (In Falsus Aesthetic) -->
+  <div id="hud" hidden>
+    <div class="hud-left-stack">
+      <div class="hud-left-card">
+        <div class="hud-score-label">
+          <span id="hud-score-title">SCORE</span>
+          <span class="hud-mode-flags" id="hud-flags"></span>
+        </div>
+        <strong id="score">000'000'000</strong>
+        <div id="hp-wrap" class="hp-wrap" hidden>
+          <div class="hp-top">
+            <strong id="hp-value">100%</strong>
+            <span id="hp-loop">LOOP #1</span>
+          </div>
+          <div class="hp-track"><div id="hp-bar-fill" class="hp-bar-fill"></div></div>
+        </div>
+        <div class="hud-acc-row">
+          <span id="accuracy">100.00%</span>
+          <span class="fl-pill">
+            <em class="fast-txt">FAST <b id="hud-fast">0</b></em>
+            <em class="late-txt">LATE <b id="hud-late">0</b></em>
+          </span>
+        </div>
+      </div>
+
+      <div id="teach-hud-bar" class="teach-hud-bar">
+        <button id="hud-auto-btn" class="hud-chip-btn" title="切换自动打歌 Autoplay">自动打歌</button>
+        <button id="hud-finger-btn" class="hud-chip-btn" title="切换轨道五指指法提示">指法提示</button>
+        <div class="hud-rate-group">
+          <button id="hud-rate-down" class="hud-chip-btn" title="实时减速 -0.05×">−</button>
+          <span id="hud-rate-val" class="hud-rate-val">1.00×</span>
+          <button id="hud-rate-up" class="hud-chip-btn" title="实时加速 +0.05×">+</button>
+          <button data-hud-rate="0.5" class="hud-chip-btn">0.5×</button>
+          <button data-hud-rate="0.75" class="hud-chip-btn">0.75×</button>
+          <button data-hud-rate="1" class="hud-chip-btn">1.0×</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-right-card">
+      <div class="hud-track-top">
+        <span id="hud-tag" class="hud-badge">WIDE</span>
+        <strong id="current">大小交替基础</strong>
+      </div>
+      <div class="hud-track-meta">
+        <span id="phase">原谱段 · 1 / 3 · 113 BPM</span>
+        <span id="hud-speed">SPEED 5.00</span>
+      </div>
+      <button id="pause" class="hud-pause-btn" title="暂停 (Esc)">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15">
+          <rect x="6" y="4" width="4" height="16" rx="1" />
+          <rect x="14" y="4" width="4" height="16" rx="1" />
+        </svg>
+        <span>PAUSE</span>
+      </button>
+    </div>
+
+    <div id="hand-hud" class="hand-hud" hidden>
+      <div class="hand-hud-head">
+        <span class="hh-badge">5指指法提示</span>
+        <span class="hh-rule">常规：大小拇指侧键 · 三指中区（可灵活跨指）</span>
+      </div>
+      <div id="hand-fingers" class="hand-fingers"></div>
+      <p id="hand-tip" class="hand-tip"></p>
+    </div>
+
+    <div id="combo"></div>
+    <div id="progress"><div></div></div>
+  </div>
+
+  <div id="finger-layer"></div>
+  <div id="lane-labels"></div>
+  <div id="effects"></div>
+  <div id="countdown"></div>
+
+  <!-- PAUSE & RESULTS MODAL -->
+  <div id="overlay" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <span class="eyebrow" id="modal-tag">SESSION PAUSED</span>
+        <h2 id="modal-title">暂停练习</h2>
+      </div>
+      <div id="results"></div>
+      <div class="modal-actions">
+        <button id="resume" class="primary">继续练习</button>
+        <button id="restart" class="secondary">重新开始</button>
+        <button id="back" class="text-button">返回编排设置</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
