@@ -1242,12 +1242,43 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Escape') {
     e.preventDefault();
+    if (e.repeat) return;
     if (engine.mode === 'playing' || engine.mode === 'resuming') engine.pause();
     else if (engine.mode === 'paused') engine.resume();
     return;
   }
 
-  if (e.target && e.target.matches('input, select, textarea')) return;
+  const isTypingTarget =
+    e.target &&
+    (e.target.matches('textarea, select') ||
+      (e.target.matches('input') && !['checkbox', 'radio', 'range', 'button'].includes(e.target.type)));
+
+  if (isTypingTarget) return;
+
+  // Enter / NumpadEnter: start in setup, restart in results, resume in pause
+  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!cfg.keys.includes(e.code)) {
+      if (engine.mode === 'setup' || engine.mode === 'results') {
+        e.preventDefault();
+        if (!e.repeat) startSession();
+        return;
+      }
+      if (engine.mode === 'paused') {
+        e.preventDefault();
+        if (!e.repeat) engine.resume();
+        return;
+      }
+    }
+  }
+
+  // R: quick restart while playing, paused, resuming, or on results (unless bound as a lane key or Ctrl+R refresh)
+  if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey && !cfg.keys.includes('KeyR')) {
+    if (engine.mode === 'playing' || engine.mode === 'paused' || engine.mode === 'resuming' || engine.mode === 'results') {
+      e.preventDefault();
+      if (!e.repeat) startSession();
+      return;
+    }
+  }
 
   const lane = cfg.keys.indexOf(e.code);
   if (lane < 0) return;
