@@ -84,13 +84,17 @@ export function assignFingering(notes) {
   const holdEnd = [0, 0, 0, 0, 0];
   const lastTime = [-9999, -9999, -9999, -9999, -9999];
   const lastLane = [0, 1, 2, 4, 5];
+  // Per-lane & per-span sticky finger memory: avoid switching fingers on the same lane unless necessary
+  const laneLastFinger = [0, 1, 2, 2, 3, 4];
+  const laneLastTime = [-9999, -9999, -9999, -9999, -9999, -9999];
+  const spanLastFinger = new Map(); // "start-end" -> { finger, lane, time }
 
   for (let gIdx = 0; gIdx < groups.length; gIdx++) {
     const { time, notes: gNotes } = groups[gIdx];
     const nextGroup = groups[gIdx + 1] || null;
     const prevWingNeed = (lane) =>
       nextGroup &&
-      nextGroup.time - time < 240 &&
+      nextGroup.time - time < 220 &&
       nextGroup.notes.some((nn) => nn.laneStart === lane && nn.laneEnd === lane);
 
     const sortedNotes = [...gNotes].sort((a, b) => a.laneStart - b.laneStart || a.laneEnd - b.laneEnd);
@@ -113,28 +117,58 @@ export function assignFingering(notes) {
         for (let i = 0; i < combo.length; i++) {
           const f = combo[i];
           const n = sortedNotes[i];
-          const { targetLane, cost: homeCost } = bestLaneForFinger(f, n.laneStart, n.laneEnd);
+          const spanKey = `${n.laneStart}-${n.laneEnd}`;
+          const prevSpan = spanLastFinger.get(spanKey);
+
+          let { targetLane, cost: homeCost } = bestLaneForFinger(f, n.laneStart, n.laneEnd);
+          // For repeated wide notes using the same finger, keep the same target lane too
+          if (n.isWide && prevSpan && prevSpan.finger === f && prevSpan.lane >= n.laneStart && prevSpan.lane <= n.laneEnd) {
+            targetLane = prevSpan.lane;
+            homeCost = FINGER_LANE_COST[f][targetLane] ?? homeCost;
+          }
           targets.push(targetLane);
           score += homeCost;
+
+          // Strong same-lane finger consistency ("除非必要，同轨道不要更换手指"):
+          // Only allow switching when previous finger is locked by a hold, needed by another note in a chord,
+          // or facing an ultra-fast jack (< 95ms, >10.5 NPS).
+          const prevF = n.isWide ? prevSpan?.finger : laneLastFinger[targetLane];
+          const prevT = n.isWide ? (prevSpan?.time ?? -9999) : laneLastTime[targetLane];
+          const laneDt = time - prevT;
+          if (prevF !== undefined && prevT > -9000) {
+            const prevFingerFree = holdEnd[prevF] <= time + 12;
+            const prevFingerBusyInChord = combo.includes(prevF) && prevF !== f;
+            const isExtremeJack = laneDt < 95;
+            if (f !== prevF) {
+              if (prevFingerFree && !prevFingerBusyInChord && !isExtremeJack) {
+                score += laneDt < 1800 ? 4.6 : 2.8;
+              }
+            } else if (isExtremeJack) {
+              // Extreme >10.5 NPS jack: mild penalty so alternating is permitted if ergonomically clean
+              score += 1.6;
+            }
+          }
 
           // Penalize pulling pinky off Shift / thumb off Space right before a wing note
           if (f === 0 && targetLane !== 0 && prevWingNeed(0)) score += 3.2;
           if (f === 4 && targetLane !== 5 && prevWingNeed(5)) score += 3.2;
 
-          // Avoid rapid same-finger jack across different lanes
+          // Avoid rapid same-finger jump across DIFFERENT lanes
           const dt = time - lastTime[f];
           if (dt < 250) {
-            const sameExactLane = !n.isWide && lastLane[f] === targetLane;
-            score += sameExactLane ? 1.2 : 4.2 * (1 - dt / 250);
+            const sameExactLane = lastLane[f] === targetLane;
+            if (!sameExactLane) {
+              score += 4.2 * (1 - dt / 250);
+            }
           }
 
-          // Lookahead: if next single note prefers this finger, encourage keeping it free
-          if (nextGroup && nextGroup.time - time < 260 && nextGroup.notes.length === 1) {
+          // Mild lookahead only for tie-breaking between uncommitted lanes (never overrides same-lane continuity)
+          if (nextGroup && nextGroup.time - time < 240 && nextGroup.notes.length === 1) {
             const nxt = nextGroup.notes[0];
             const nxtBest = bestLaneForFinger(f, nxt.laneStart, nxt.laneEnd);
             const sameNote = nxt.laneStart === n.laneStart && nxt.laneEnd === n.laneEnd;
             if (!sameNote && nxtBest.cost <= 0.25) {
-              score += 1.5;
+              score += 0.9;
             }
           }
         }
@@ -153,6 +187,12 @@ export function assignFingering(notes) {
         applyFinger(n, f, tl);
         lastTime[f] = time;
         lastLane[f] = tl;
+        if (!n.isWide) {
+          laneLastFinger[tl] = f;
+          laneLastTime[tl] = time;
+        } else {
+          spanLastFinger.set(`${n.laneStart}-${n.laneEnd}`, { finger: f, lane: tl, time });
+        }
         if (n.isHold) holdEnd[f] = Math.max(holdEnd[f], n.endTime - 15);
       }
     } else {
@@ -163,6 +203,12 @@ export function assignFingering(notes) {
         applyFinger(n, f, tl);
         lastTime[f] = time;
         lastLane[f] = tl;
+        if (!n.isWide) {
+          laneLastFinger[tl] = f;
+          laneLastTime[tl] = time;
+        } else {
+          spanLastFinger.set(`${n.laneStart}-${n.laneEnd}`, { finger: f, lane: tl, time });
+        }
         if (n.isHold) holdEnd[f] = Math.max(holdEnd[f], n.endTime - 15);
       });
     }
