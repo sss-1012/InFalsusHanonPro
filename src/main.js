@@ -1353,6 +1353,50 @@ window.addEventListener('pointercancel', releasePointer);
 hydrateAllControls();
 restoreActiveTab();
 
+// Show desktop recommendation modal when opened on mobile devices
+function initMobileNotice() {
+  const modal = $('#mobile-notice');
+  if (!modal) return;
+  const dismissKey = 'in-falsus-mobile-notice-dismissed';
+  const ua = navigator.userAgent || '';
+  const isUaMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
+  const isCoarseSmall =
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches) &&
+    Math.min(window.innerWidth, window.innerHeight) <= 900;
+
+  if ((isUaMobile || isCoarseSmall) && !sessionStorage.getItem(dismissKey)) {
+    modal.hidden = false;
+  }
+
+  $('#mobile-continue').onclick = () => {
+    sessionStorage.setItem(dismissKey, '1');
+    modal.hidden = true;
+  };
+
+  $('#mobile-copy-link').onclick = async () => {
+    const btn = $('#mobile-copy-link');
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.textContent = '已复制链接，快发到电脑打开 ✓';
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      btn.textContent = '已复制链接，快发到电脑打开 ✓';
+    }
+    setTimeout(() => {
+      if (btn) btn.textContent = '复制链接到电脑打开';
+    }, 2500);
+  };
+}
+initMobileNotice();
+
 // Restore from IndexedDB backup if localStorage was cleared or behind
 loadProfileFromIdb().then((idbProfile) => {
   if (!idbProfile) return;
