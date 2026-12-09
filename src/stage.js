@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { sampleSkyHoldX } from './patterns.js';
 
 export const CENTER_LANE_WIDTH = 1.14;
 export const CENTER_HALF_W = CENTER_LANE_WIDTH * 2;
 const WING_WIDTH = 1.44;
 export const WING_GAP = 0.035;
 const DECK_PAST_LINE = 6.5;
+export const SKY_Y = 1.92;
+export const SKY_HALF_W = CENTER_HALF_W * 1.16;
 
 /**
  * Exact In Falsus beveled wedge-prism geometry (unit-sized: X in [-0.5, 0.5], Y in [0, 1], Z in [-0.5, 0.5])
@@ -564,6 +567,81 @@ function createGlowBeamTexture(rgbaTop, rgbaBot) {
   return new THREE.CanvasTexture(c);
 }
 
+function createSkyFlickTexture(dir) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d');
+
+  // Luminous violet-magenta translucent crystal slider body
+  const bg = g.createLinearGradient(0, 0, 0, 128);
+  bg.addColorStop(0, 'rgba(138, 72, 245, 0.88)');
+  bg.addColorStop(0.5, 'rgba(218, 122, 255, 0.96)');
+  bg.addColorStop(1, 'rgba(255, 214, 255, 0.98)');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 256, 128);
+
+  // Crisp pure white outer glowing rails
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 256, 10);
+  g.fillRect(0, 114, 256, 14);
+  g.fillRect(0, 0, 10, 128);
+  g.fillRect(246, 0, 10, 128);
+
+  // Subtle directional chevron arrows in the center
+  g.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  g.lineWidth = 7;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  const sign = dir === 'left' ? -1 : 1;
+  for (const offset of [-34, 0, 34]) {
+    const cx = 128 + offset;
+    g.beginPath();
+    g.moveTo(cx - sign * 14, 34);
+    g.lineTo(cx + sign * 10, 64);
+    g.lineTo(cx - sign * 14, 94);
+    g.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function createSkyHoldTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+
+  // Translucent luminous lavender-violet Field ribbon with glowing cyan-white side rails
+  const grad = g.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0, 'rgba(245, 232, 255, 0.96)');
+  grad.addColorStop(0.08, 'rgba(176, 118, 255, 0.72)');
+  grad.addColorStop(0.5, 'rgba(128, 86, 235, 0.42)');
+  grad.addColorStop(0.92, 'rgba(176, 118, 255, 0.72)');
+  grad.addColorStop(1, 'rgba(245, 232, 255, 0.96)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+
+  // Subtle horizontal plasma scanlines
+  g.fillStyle = 'rgba(220, 200, 255, 0.16)';
+  for (let y = 0; y < 256; y += 24) {
+    g.fillRect(14, y, 228, 3);
+  }
+
+  // Crisp bright outer rail lines
+  g.fillStyle = '#f8efff';
+  g.fillRect(0, 0, 12, 256);
+  g.fillRect(244, 0, 12, 256);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 export class StageRenderer {
   constructor(container) {
     this.container = container;
@@ -605,14 +683,25 @@ export class StageRenderer {
       right: createHoldRibbonTexture('right'),
       wide: createHoldRibbonTexture('wide')
     };
+    this.texSkyFlick = {
+      left: createSkyFlickTexture('left'),
+      right: createSkyFlickTexture('right')
+    };
+    this.texSkyHold = createSkyHoldTexture();
 
     this.laneBeams = [];
     this.receptors = [];
     this.hitTargets = [];
     this.portalRing = null;
     this.sideTriangles = [];
+    this.skyCursorGroup = null;
+    this.skyCursorRingMat = null;
+    this.skyCursorCoreMat = null;
+    this.skyCursorDropMat = null;
+    this.skyLineGlowMat = null;
 
     this.noteMeshes = new Map();
+    this.skyNoteMeshes = new Map();
     this.bursts = [];
 
     // Shared geometries & materials
@@ -627,8 +716,23 @@ export class StageRenderer {
       left: new THREE.MeshBasicMaterial({ map: this.texLeftTap, side: THREE.DoubleSide }),
       right: new THREE.MeshBasicMaterial({ map: this.texRightTap, side: THREE.DoubleSide })
     };
+    this.matSkyFlick = {
+      left: new THREE.MeshBasicMaterial({
+        map: this.texSkyFlick.left,
+        transparent: true,
+        opacity: 0.96,
+        side: THREE.DoubleSide
+      }),
+      right: new THREE.MeshBasicMaterial({
+        map: this.texSkyFlick.right,
+        transparent: true,
+        opacity: 0.96,
+        side: THREE.DoubleSide
+      })
+    };
 
     this.laneFlash = Array(6).fill(0);
+    this.skyFlash = 0;
   }
 
   getWingRad(cfg) {
@@ -720,7 +824,7 @@ export class StageRenderer {
 
   _disposeGroup(group) {
     const sharedGeos = new Set([this.geoNotePrism, this.geoUnitBox, this.geoUnitPlane, this.geoRing]);
-    const sharedMats = new Set(Object.values(this.matTap));
+    const sharedMats = new Set([...Object.values(this.matTap), ...Object.values(this.matSkyFlick)]);
     while (group.children.length) {
       const obj = group.children[0];
       group.remove(obj);
@@ -746,6 +850,11 @@ export class StageRenderer {
     this.hitTargets = [];
     this.sideTriangles = [];
     this.portalRing = null;
+    this.skyCursorGroup = null;
+    this.skyCursorRingMat = null;
+    this.skyCursorCoreMat = null;
+    this.skyCursorDropMat = null;
+    this.skyLineGlowMat = null;
 
     const farZ = -cfg.farDistance;
     const lineZ = this.getLineZ(cfg);
@@ -865,7 +974,125 @@ export class StageRenderer {
       this.stageGroup.add(line);
     }
 
-    // ======================== Atmospheric Decor (No Upper Sky Judgement Line!) ========================
+    // ======================== Upper Sky Area (Full Mode Only — Authentic In Falsus Field & Flick) ========================
+    if (cfg.playMode === 'full') {
+      const skyLen = nearZ - farZ;
+      const skyMidZ = (farZ + nearZ) * 0.5;
+
+      // Subtle translucent sky highway rails (left, center, right)
+      for (const rx of [-SKY_HALF_W, 0, SKY_HALF_W]) {
+        const isEdge = rx !== 0;
+        const rail = new THREE.Mesh(
+          new THREE.PlaneGeometry(isEdge ? 0.055 : 0.024, skyLen),
+          new THREE.MeshBasicMaterial({
+            color: isEdge ? '#b993ff' : '#80e8ff',
+            transparent: true,
+            opacity: isEdge ? 0.42 : 0.16,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide,
+            depthWrite: false
+          })
+        );
+        rail.rotation.x = -Math.PI / 2;
+        rail.position.set(rx, SKY_Y, skyMidZ);
+        this.stageGroup.add(rail);
+      }
+
+      // Sky judgement line core + luminous violet-cyan halo
+      const skyBarCore = new THREE.Mesh(
+        new THREE.PlaneGeometry(SKY_HALF_W * 2, 0.065),
+        new THREE.MeshBasicMaterial({
+          color: '#f4ebff',
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      skyBarCore.rotation.x = -Math.PI / 2;
+      skyBarCore.position.set(0, SKY_Y + 0.008, lineZ);
+      this.stageGroup.add(skyBarCore);
+
+      this.skyLineGlowMat = new THREE.MeshBasicMaterial({
+        color: '#b882ff',
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const skyBarGlow = new THREE.Mesh(new THREE.PlaneGeometry(SKY_HALF_W * 2 + 0.3, 0.34), this.skyLineGlowMat);
+      skyBarGlow.rotation.x = -Math.PI / 2;
+      skyBarGlow.position.set(0, SKY_Y + 0.004, lineZ);
+      this.stageGroup.add(skyBarGlow);
+
+      // Subtle vertical pillar markers at left/right ends of sky judgement line
+      for (const sx of [-SKY_HALF_W, SKY_HALF_W]) {
+        const post = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.032, SKY_Y),
+          new THREE.MeshBasicMaterial({
+            color: '#a78bfa',
+            transparent: true,
+            opacity: 0.28,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide,
+            depthWrite: false
+          })
+        );
+        post.position.set(sx, SKY_Y * 0.5, lineZ);
+        this.stageGroup.add(post);
+      }
+
+      // 3D Mouse Cursor Reticle on the Sky Judgement Line
+      const cursorGroup = new THREE.Group();
+      cursorGroup.position.set(0, SKY_Y + 0.04, lineZ);
+
+      this.skyCursorRingMat = new THREE.MeshBasicMaterial({
+        color: '#6ef8ff',
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const diamondRing = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.31, 4), this.skyCursorRingMat);
+      cursorGroup.add(diamondRing);
+
+      this.skyCursorCoreMat = new THREE.MeshBasicMaterial({
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const coreDiamond = new THREE.Mesh(new THREE.CircleGeometry(0.11, 4), this.skyCursorCoreMat);
+      cursorGroup.add(coreDiamond);
+
+      // Horizontal reticle wings for crisp alignment readability
+      for (const dir of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.036), this.skyCursorRingMat);
+        wing.position.set(dir * 0.42, 0, 0);
+        cursorGroup.add(wing);
+      }
+
+      // Vertical alignment drop-beam down to the ground deck
+      this.skyCursorDropMat = new THREE.MeshBasicMaterial({
+        color: '#6ef8ff',
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const dropBeam = new THREE.Mesh(new THREE.PlaneGeometry(0.035, SKY_Y), this.skyCursorDropMat);
+      dropBeam.position.set(0, -SKY_Y * 0.5, 0);
+      cursorGroup.add(dropBeam);
+
+      this.stageGroup.add(cursorGroup);
+      this.skyCursorGroup = cursorGroup;
+    }
+
+    // ======================== Atmospheric Decor ========================
     if (cfg.showSideDecor) {
       const portalGroup = new THREE.Group();
       portalGroup.position.set(0, 2.3, farZ - 0.6);
@@ -1185,6 +1412,170 @@ export class StageRenderer {
     for (const key of [...this.noteMeshes.keys()]) {
       this.removeNoteMesh(key);
     }
+    for (const key of [...this.skyNoteMeshes.keys()]) {
+      this.removeSkyNoteMesh(key);
+    }
+  }
+
+  projectSkyPoint(normX, z, yOffset = 0.25) {
+    return new THREE.Vector3((normX ?? 0) * SKY_HALF_W, SKY_Y + yOffset, z).project(this.camera);
+  }
+
+  triggerSkyFlash(amount = 1) {
+    this.skyFlash = Math.max(this.skyFlash, amount);
+  }
+
+  spawnSkyBurst(normX, halfWidth, colorHex, cfg) {
+    if (!cfg.hitEffects) return;
+    const lineZ = this.getLineZ(cfg);
+    const wx = (normX ?? 0) * SKY_HALF_W;
+    const col = new THREE.Color(colorHex || '#d89eff');
+    const mat = new THREE.MeshBasicMaterial({
+      color: col,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const ring = new THREE.Mesh(this.geoRing, mat);
+    ring.position.set(wx, SKY_Y + 0.04, lineZ);
+    const baseScaleX = Math.max(0.8, (halfWidth ?? 0.3) * SKY_HALF_W * 1.15);
+    ring.scale.set(baseScaleX, 0.85, 1);
+    this.fxGroup.add(ring);
+
+    const flareMat = new THREE.MeshBasicMaterial({
+      color: col,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const flare = new THREE.Mesh(this.geoUnitPlane, flareMat);
+    flare.position.set(wx, SKY_Y + 0.16, lineZ);
+    flare.scale.set(baseScaleX * 1.2, 0.75, 1);
+    this.fxGroup.add(flare);
+
+    this.bursts.push({ ring, mat, flare, flareMat, baseScaleX, age: 0, life: 0.24 });
+  }
+
+  _createSkyNoteMesh(sn) {
+    const group = new THREE.Group();
+    if (sn.kind === 'skyHold') {
+      const segs = 12;
+      const pos = new Float32Array((segs + 1) * 2 * 3);
+      const uvs = new Float32Array((segs + 1) * 2 * 2);
+      const indices = [];
+      for (let i = 0; i <= segs; i++) {
+        const v = i / segs;
+        uvs[i * 4 + 0] = 0;
+        uvs[i * 4 + 1] = v;
+        uvs[i * 4 + 2] = 1;
+        uvs[i * 4 + 3] = v;
+        if (i < segs) {
+          const a = i * 2;
+          const b = a + 1;
+          const c = a + 2;
+          const d = a + 3;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+
+      const texClone = this.texSkyHold.clone();
+      texClone.needsUpdate = true;
+      texClone.wrapS = THREE.ClampToEdgeWrapping;
+      texClone.wrapT = THREE.RepeatWrapping;
+
+      const mat = new THREE.MeshBasicMaterial({
+        map: texClone,
+        transparent: true,
+        opacity: 0.86,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const ribbon = new THREE.Mesh(geo, mat);
+      group.add(ribbon);
+
+      const capMat = new THREE.MeshBasicMaterial({ color: '#f4e4ff', transparent: true, opacity: 0.95 });
+      const headCap = new THREE.Mesh(this.geoUnitBox, capMat);
+      headCap.scale.set(Math.max(0.45, (sn.halfWidth || 0.3) * 2 * SKY_HALF_W), 0.08, 0.26);
+      group.add(headCap);
+
+      this.notesGroup.add(group);
+      return { kind: 'skyHold', group, ribbon, geo, mat, headCap, capMat, segs };
+    }
+
+    // Sky Flick / Slider Note
+    const mat = sn.dir === 'left' ? this.matSkyFlick.left : this.matSkyFlick.right;
+    const w = Math.max(0.75, (sn.halfWidth || 0.32) * 2 * SKY_HALF_W);
+    const bar = new THREE.Mesh(this.geoNotePrism, mat);
+    bar.scale.set(w, 0.13, 0.56);
+    bar.position.y = SKY_Y;
+    group.add(bar);
+
+    this.notesGroup.add(group);
+    return { kind: 'skyFlick', group, bar };
+  }
+
+  removeSkyNoteMesh(key) {
+    const entry = this.skyNoteMeshes.get(key);
+    if (!entry) return;
+    this.notesGroup.remove(entry.group);
+    if (entry.geo) entry.geo.dispose();
+    if (entry.mat) {
+      if (entry.mat.map) entry.mat.map.dispose();
+      entry.mat.dispose();
+    }
+    if (entry.capMat) entry.capMat.dispose();
+    this.skyNoteMeshes.delete(key);
+  }
+
+  _updateSkyHoldGeometry(entry, xAt, hwAt, zAt, isActivelyHeld, isDropped, nowSec, showHead) {
+    const { geo, mat, headCap, segs } = entry;
+    const pos = geo.attributes.position.array;
+    let totalLen = 0;
+    let prevZ = zAt(0);
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const cx = xAt(u) * SKY_HALF_W;
+      const hw = Math.max(0.28, hwAt(u) * SKY_HALF_W);
+      const z = zAt(u);
+      if (i > 0) totalLen += Math.abs(z - prevZ);
+      prevZ = z;
+      const base = i * 6;
+      pos[base + 0] = cx - hw;
+      pos[base + 1] = SKY_Y + 0.015;
+      pos[base + 2] = z;
+      pos[base + 3] = cx + hw;
+      pos[base + 4] = SKY_Y + 0.015;
+      pos[base + 5] = z;
+    }
+    geo.attributes.position.needsUpdate = true;
+    geo.computeBoundingSphere();
+
+    headCap.visible = showHead;
+    headCap.position.set(xAt(0) * SKY_HALF_W, SKY_Y + 0.04, zAt(0));
+    headCap.scale.x = Math.max(0.56, hwAt(0) * 2 * SKY_HALF_W);
+
+    if (mat.map) {
+      mat.map.repeat.set(1, Math.max(0.6, totalLen * 0.28));
+      mat.map.offset.y = -nowSec * (isActivelyHeld ? 2.4 : 0.9);
+    }
+    if (isDropped) {
+      mat.opacity = 0.52;
+      mat.color.set('#8f9eb3');
+    } else if (isActivelyHeld) {
+      mat.opacity = 0.96;
+      mat.color.set('#ffffff');
+    } else {
+      mat.opacity = 0.84;
+      mat.color.set('#f2e6ff');
+    }
   }
 
   spawnHitBurst(laneStart, laneEnd, colorHex, isWide, cfg) {
@@ -1256,6 +1647,23 @@ export class StageRenderer {
       }
       if (this.receptors[i]) {
         this.receptors[i].material.opacity = held ? 1.0 : 0.84 + this.laneFlash[i] * 0.16;
+      }
+    }
+
+    // 1b. Sky Cursor & Sky Line glow (Full Mode)
+    if (this.skyCursorGroup) {
+      this.skyFlash *= Math.pow(0.05, dtSec);
+      const cx = (state.skyCursorX ?? 0) * SKY_HALF_W;
+      this.skyCursorGroup.position.x = cx;
+      const activeGlow = state.skyHolding ? 1.0 : this.skyFlash;
+      if (this.skyLineGlowMat) {
+        this.skyLineGlowMat.opacity = 0.36 + activeGlow * 0.42;
+      }
+      if (this.skyCursorRingMat) {
+        this.skyCursorRingMat.color.set(state.skyHolding ? '#ff9df2' : '#78f5ff');
+      }
+      if (this.skyCursorDropMat) {
+        this.skyCursorDropMat.opacity = 0.22 + activeGlow * 0.28;
       }
     }
 
@@ -1391,6 +1799,118 @@ export class StageRenderer {
     for (const key of [...this.noteMeshes.keys()]) {
       if (!activeKeys.has(key)) {
         this.removeNoteMesh(key);
+      }
+    }
+
+    // 5. Sync Sky Note Meshes (Full Mode BETA: Sky Sliders & Sky Hold Ribbons)
+    const activeSkyKeys = new Set();
+    if (cfg.playMode === 'full') {
+      if (state.mode === 'setup' && state.preview?.skyEvents?.length) {
+        const { skyEvents, totalSteps } = state.preview;
+        const stepMs = ((60000 / cfg.bpm) * 4) / cfg.division;
+        const cycleMs = Math.max(1200, totalSteps * stepMs);
+        const loopTime = performance.now() % cycleMs;
+
+        for (let cycle = -1; cycle <= 2; cycle++) {
+          for (let idx = 0; idx < skyEvents.length; idx++) {
+            const ev = skyEvents[idx];
+            const headDt = (cycle * cycleMs + ev.step * stepMs - loopTime) / 1000;
+            const tailDt = headDt + ((ev.lenSteps || 0) * stepMs) / 1000;
+            const zHead = this.timeToZ(headDt, cfg);
+            const zTail = this.timeToZ(tailDt, cfg);
+            if (zHead < farZ + 0.5 || zTail > lineZ + 0.1) continue;
+
+            const key = `sprev-${cycle}-${idx}`;
+            activeSkyKeys.add(key);
+            let entry = this.skyNoteMeshes.get(key);
+            if (!entry) {
+              entry = this._createSkyNoteMesh(ev);
+              this.skyNoteMeshes.set(key, entry);
+            }
+            if (ev.kind === 'skyHold') {
+              const dt0 = Math.max(0, headDt);
+              const dt1 = Math.max(dt0 + 0.01, tailDt);
+              const spanDt = Math.max(0.01, tailDt - headDt);
+              const x0 = ev.x ?? 0;
+              const x1 = ev.xEnd ?? x0;
+              const hw = ev.halfWidth ?? 0.3;
+              this._updateSkyHoldGeometry(
+                entry,
+                (u) => {
+                  const dt = dt0 + (dt1 - dt0) * u;
+                  const frac = Math.max(0, Math.min(1, (dt - headDt) / spanDt));
+                  return x0 + (x1 - x0) * frac;
+                },
+                () => hw,
+                (u) => Math.max(farZ, Math.min(lineZ, this.timeToZ(dt0 + (dt1 - dt0) * u, cfg))),
+                headDt <= 0,
+                false,
+                nowSec,
+                headDt > -0.05
+              );
+            } else {
+              entry.bar.position.set((ev.x ?? 0) * SKY_HALF_W, SKY_Y, Math.min(zHead, lineZ));
+            }
+          }
+        }
+      } else if (state.chart?.skyNotes?.length) {
+        const et = state.time;
+        for (const sn of state.chart.skyNotes) {
+          if (sn.state === 'done' && !(sn.kind === 'skyHold' && sn.dropped)) continue;
+          const headDt = (sn.time - et) / 1000;
+          const tailDt = (sn.endTime - et) / 1000;
+          const zHeadRaw = this.timeToZ(headDt, cfg);
+          const zTailRaw = this.timeToZ(tailDt, cfg);
+          if (zHeadRaw < farZ + 0.5) break;
+          if (zTailRaw > nearCullZ) continue;
+
+          const key = `sky-${sn.uid}`;
+          activeSkyKeys.add(key);
+          let entry = this.skyNoteMeshes.get(key);
+          if (!entry) {
+            entry = this._createSkyNoteMesh(sn);
+            this.skyNoteMeshes.set(key, entry);
+          }
+
+          if (sn.kind === 'skyHold') {
+            const isActivelyHeld = sn.state === 'holding';
+            const isDropped = sn.state === 'dropped' || (sn.state === 'done' && sn.dropped);
+            const tStartVis = isActivelyHeld ? Math.max(sn.time, et) : sn.time;
+            const tEndVis = sn.endTime;
+            if (tEndVis <= tStartVis) {
+              activeSkyKeys.delete(key);
+              continue;
+            }
+            const hw0 = sn.halfWidth ?? 0.3;
+            const hw1 = sn.endHalfWidth ?? hw0;
+            const totalDur = Math.max(1, sn.endTime - sn.time);
+            this._updateSkyHoldGeometry(
+              entry,
+              (u) => sampleSkyHoldX(sn, tStartVis + (tEndVis - tStartVis) * u),
+              (u) => {
+                const t = tStartVis + (tEndVis - tStartVis) * u;
+                const f = Math.max(0, Math.min(1, (t - sn.time) / totalDur));
+                return hw0 + (hw1 - hw0) * f;
+              },
+              (u) => {
+                const dt = (tStartVis + (tEndVis - tStartVis) * u - et) / 1000;
+                return Math.max(farZ, Math.min(nearCullZ, this.timeToZ(dt, cfg)));
+              },
+              isActivelyHeld,
+              isDropped,
+              nowSec,
+              zHeadRaw <= nearCullZ && !isActivelyHeld
+            );
+          } else {
+            entry.bar.position.set((sn.x ?? 0) * SKY_HALF_W, SKY_Y, Math.min(zHeadRaw, nearCullZ));
+          }
+        }
+      }
+    }
+
+    for (const key of [...this.skyNoteMeshes.keys()]) {
+      if (!activeSkyKeys.has(key)) {
+        this.removeSkyNoteMesh(key);
       }
     }
 

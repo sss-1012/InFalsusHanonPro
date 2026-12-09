@@ -105,6 +105,7 @@ export function buildChart(cfg) {
 
   const chart = {
     notes,
+    skyNotes: [],
     sections,
     stepMs,
     beatMs,
@@ -114,11 +115,255 @@ export function buildChart(cfg) {
     totalJudgements: 0,
     nextCursor: startMs,
     nextUid: 1,
-    cycleCount: 0
+    cycleCount: 0,
+    playMode: cfg.playMode || 'keyboard'
   };
 
   appendChartCycle(chart, cfg);
   return chart;
+}
+
+/**
+ * Deterministic hash so each drill always produces the exact same learnable Sky Layer.
+ */
+function hashSeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Sample center X (in normalized [-1, 1]) along a Sky Hold's control nodes at time t.
+ */
+export function sampleSkyHoldX(skyNote, t) {
+  const nodes = skyNote.nodes;
+  if (!nodes || !nodes.length) return skyNote.x;
+  if (t <= nodes[0].time) return nodes[0].x;
+  const last = nodes[nodes.length - 1];
+  if (t >= last.time) return last.x;
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const a = nodes[i];
+    const b = nodes[i + 1];
+    if (t >= a.time && t <= b.time) {
+      const span = Math.max(1, b.time - a.time);
+      const u = (t - a.time) / span;
+      // Smoothstep S-curve interpolation for authentic In Falsus Field ribbons
+      const s = u * u * (3 - 2 * u);
+      return a.x + (b.x - a.x) * s;
+    }
+  }
+  return last.x;
+}
+
+/**
+ * Generate synchronized Sky Flick (天空滑键) and Sky Hold / Field (天空长条) events
+ * for one phrase iteration (spanning [phraseStart, phraseEnd]).
+ * Uses real decoded In Falsus `.spc` sky trajectories (`ex.sky`) when available!
+ */
+function generatePhraseSkyNotes({ ex, direction, repeatIdx, cycleCount, phraseStart, stepMs, beatMs, stepCount, mirror, chart }) {
+  const flip = (mirror ? -1 : 1) * (direction === 'down' ? -1 : 1);
+
+  if (Array.isArray(ex.sky) && ex.sky.length > 0) {
+    const out = [];
+    for (let idx = 0; idx < ex.sky.length; idx++) {
+      const [step, lenSteps, x01, endX01, w01, endW01] = ex.sky[idx];
+      if (step >= stepCount) continue;
+      const t0 = phraseStart + step * stepMs;
+      const xStart = Math.max(-0.92, Math.min(0.92, (x01 - 0.5) * 2 * flip));
+      const xEnd = Math.max(-0.92, Math.min(0.92, (endX01 - 0.5) * 2 * flip));
+      const halfWidth = Math.max(0.18, Math.min(0.55, w01 * 0.95));
+      const endHalfWidth = Math.max(0.18, Math.min(0.55, (endW01 ?? w01) * 0.95));
+
+      if (lenSteps > 0) {
+        const dur = Math.max(stepMs * 0.75, lenSteps * stepMs);
+        const tEnd = t0 + dur;
+        const nodes = [
+          { time: t0, x: xStart, halfWidth },
+          { time: tEnd, x: xEnd, halfWidth: endHalfWidth }
+        ];
+        const ticks = [];
+        const tickCount = Math.max(1, Math.round((dur / beatMs) * 2));
+        for (let k = 1; k <= tickCount; k++) {
+          const frac = k / tickCount;
+          const tkTime =
+            k === tickCount
+              ? Math.max(t0 + dur * 0.5, tEnd - Math.min(30, stepMs * 0.22))
+              : t0 + dur * frac;
+          ticks.push({ time: tkTime, resolved: false, hit: false });
+        }
+        out.push({
+          uid: chart.nextUid++,
+          kind: 'skyHold',
+          time: t0,
+          endTime: tEnd,
+          duration: dur,
+          x: xStart,
+          halfWidth,
+          endHalfWidth,
+          nodes,
+          ticks,
+          state: 'pending',
+          headJudged: false,
+          headResult: null,
+          dropped: false,
+          lastInsideTime: -Infinity,
+          cycle: cycleCount
+        });
+        chart.totalJudgements += 1 + ticks.length;
+      } else {
+        const prev = out.at(-1);
+        const dir = prev ? (xStart >= (prev.nodes?.at(-1)?.x ?? prev.x) ? 'right' : 'left') : (xStart >= 0 ? 'right' : 'left');
+        out.push({
+          uid: chart.nextUid++,
+          kind: 'skyFlick',
+          time: t0,
+          endTime: t0,
+          duration: 0,
+          x: xStart,
+          halfWidth: Math.max(0.24, halfWidth),
+          dir,
+          state: 'pending',
+          headJudged: false,
+          headResult: null,
+          headError: null,
+          cycle: cycleCount
+        });
+        chart.totalJudgements += 1;
+      }
+    }
+    if (out.length) return out;
+  }
+
+  const tier = ex.pttTier || 'red';
+  const seedBase = hashSeed(`${ex.id}:${direction}:${repeatIdx}`);
+  const dirFlip = (d) => (mirror ? (d === 'left' ? 'right' : 'left') : d);
+
+  // Tier-scaled sky density & corridor width
+  const tierCfg = {
+    red:   { holdHalfW: 0.36, flickHalfW: 0.42, flickIntervalBeats: 4, holdSweep: 0.48 },
+    star1: { holdHalfW: 0.32, flickHalfW: 0.38, flickIntervalBeats: 3, holdSweep: 0.62 },
+    star2: { holdHalfW: 0.28, flickHalfW: 0.34, flickIntervalBeats: 2, holdSweep: 0.72 },
+    star3: { holdHalfW: 0.25, flickHalfW: 0.32, flickIntervalBeats: 2, holdSweep: 0.80 }
+  }[tier] || { holdHalfW: 0.32, flickHalfW: 0.38, flickIntervalBeats: 3, holdSweep: 0.6 };
+
+  const totalDur = stepCount * stepMs;
+  const totalBeats = Math.max(2, Math.floor(totalDur / beatMs));
+  const out = [];
+
+  // Alternate between Sky Hold (Field) phrases and Sky Flick accents so both mechanics shine clearly
+  let b = 0;
+  let seq = 0;
+  while (b < totalBeats) {
+    const pick = (seedBase + seq * 7 + (direction === 'down' ? 3 : 0)) % 3;
+    const t0 = phraseStart + b * beatMs;
+
+    if (pick !== 2 && b + 2 <= totalBeats) {
+      // Sky Hold / Field (天空长条): 2 to 4 beats long with smooth curve/sweep
+      const holdBeats = Math.min(totalBeats - b - (b + 3 <= totalBeats ? 1 : 0), pick === 0 ? 3 : 2);
+      const dur = Math.max(beatMs * 1.5, holdBeats * beatMs - stepMs * 0.5);
+      const tEnd = t0 + dur;
+
+      const startSide = ((seedBase + seq) % 2 === 0 ? -1 : 1) * flip;
+      const xStart = startSide * (0.28 + ((seedBase >> (seq % 8)) % 3) * 0.14);
+      const xEnd = -startSide * Math.min(0.68, tierCfg.holdSweep * 0.82);
+
+      const nodes = [{ time: t0, x: xStart }];
+      if (holdBeats >= 3 && (tier === 'star2' || tier === 'star3')) {
+        // S-curve intermediate control point for higher tiers
+        nodes.push({ time: t0 + dur * 0.5, x: xStart * -0.45 });
+      }
+      nodes.push({ time: tEnd, x: xEnd });
+
+      // Periodic ticks along the Sky Hold (2 ticks per beat)
+      const ticks = [];
+      const tickCount = Math.max(2, Math.round((dur / beatMs) * 2));
+      for (let k = 1; k <= tickCount; k++) {
+        const frac = k / tickCount;
+        const tkTime =
+          k === tickCount
+            ? Math.max(t0 + dur * 0.5, tEnd - Math.min(35, stepMs * 0.25))
+            : t0 + dur * frac;
+        ticks.push({ time: tkTime, resolved: false, hit: false });
+      }
+
+      const holdNote = {
+        uid: chart.nextUid++,
+        kind: 'skyHold',
+        time: t0,
+        endTime: tEnd,
+        duration: dur,
+        x: xStart,
+        halfWidth: tierCfg.holdHalfW,
+        nodes,
+        ticks,
+        state: 'pending', // 'pending' | 'holding' | 'dropped' | 'done'
+        headJudged: false,
+        headResult: null,
+        dropped: false,
+        lastInsideTime: -Infinity,
+        cycle: cycleCount
+      };
+      out.push(holdNote);
+      chart.totalJudgements += 1 + ticks.length;
+
+      // Follow hold with a crisp directional Sky Flick right after release (authentic In Falsus Field -> Flick combo!)
+      const flickBeat = b + holdBeats;
+      if (flickBeat < totalBeats) {
+        const flickTime = phraseStart + flickBeat * beatMs;
+        const rawDir = xEnd >= 0 ? 'left' : 'right';
+        const dir = dirFlip(rawDir);
+        const fx = Math.max(-0.58, Math.min(0.58, xEnd));
+        out.push({
+          uid: chart.nextUid++,
+          kind: 'skyFlick',
+          time: flickTime,
+          endTime: flickTime,
+          duration: 0,
+          x: fx,
+          halfWidth: tierCfg.flickHalfW,
+          dir, // 'left' | 'right'
+          state: 'pending',
+          headJudged: false,
+          headResult: null,
+          headError: null,
+          cycle: cycleCount
+        });
+        chart.totalJudgements += 1;
+        b = flickBeat + Math.max(1, Math.floor(tierCfg.flickIntervalBeats / 2));
+      } else {
+        b += holdBeats + 1;
+      }
+    } else {
+      // Standalone directional Sky Flick (天空滑键)
+      const rawDir = (seedBase + seq) % 2 === 0 ? 'right' : 'left';
+      const dir = dirFlip(rawDir);
+      const posIdx = (seedBase + seq * 3) % 3; // 0: left, 1: center, 2: right
+      const fx = (posIdx === 0 ? -0.45 : posIdx === 2 ? 0.45 : 0) * flip;
+      out.push({
+        uid: chart.nextUid++,
+        kind: 'skyFlick',
+        time: t0,
+        endTime: t0,
+        duration: 0,
+        x: fx,
+        halfWidth: tierCfg.flickHalfW,
+        dir,
+        state: 'pending',
+        headJudged: false,
+        headResult: null,
+        headError: null,
+        cycle: cycleCount
+      });
+      chart.totalJudgements += 1;
+      b += Math.max(1, tierCfg.flickIntervalBeats - 1);
+    }
+    seq++;
+  }
+
+  return out;
 }
 
 /**
@@ -140,6 +385,7 @@ export function appendChartCycle(chart, cfg) {
   for (const direction of ['up', 'down']) {
     const steps = parsePhrase(ex[direction], cfg.mirror);
     for (let r = 0; r < cfg.repeat; r++) {
+      const phraseStart = cursor;
       const shift = direction === 'up' ? r : cfg.repeat - 1 - r;
       chart.sections.push({
         time: cursor,
@@ -223,12 +469,35 @@ export function appendChartCycle(chart, cfg) {
         }
         cursor += stepMs;
       }
+
+      // In Full Mode (完整模式), layer synchronized Sky Flicks & Sky Holds over each phrase!
+      if (cfg.playMode === 'full') {
+        const phraseSky = generatePhraseSkyNotes({
+          ex,
+          direction,
+          repeatIdx: r,
+          cycleCount: chart.cycleCount,
+          phraseStart,
+          stepMs,
+          beatMs,
+          stepCount: steps.length,
+          mirror: cfg.mirror,
+          chart
+        });
+        for (const sn of phraseSky) {
+          if (sn.endTime > maxEndTime) maxEndTime = sn.endTime;
+        }
+        chart.skyNotes.push(...phraseSky);
+      }
     }
   }
 
   newNotes.sort((a, b) => a.time - b.time || a.laneStart - b.laneStart);
   assignFingering(newNotes);
   chart.notes.push(...newNotes);
+  if (chart.skyNotes?.length) {
+    chart.skyNotes.sort((a, b) => a.time - b.time);
+  }
 
   const maxWin = cfg.windows.at(-1)?.end ?? 100;
   chart.nextCursor = cursor;
@@ -239,7 +508,7 @@ export function appendChartCycle(chart, cfg) {
 /**
  * Build a live looping preview phrase for the currently hovered or selected drill.
  */
-export function buildPreviewEvents(exId, mirror = false) {
+export function buildPreviewEvents(exId, mirror = false, playMode = 'keyboard') {
   const ex = EXERCISE_MAP[exId] || ALL_EXERCISES[0];
   const steps = parsePhrase(ex.up, mirror);
   const events = [];
@@ -257,5 +526,39 @@ export function buildPreviewEvents(exId, mirror = false) {
       });
     }
   });
-  return { events, totalSteps: Math.max(8, steps.length) };
+
+  const totalSteps = Math.max(8, steps.length);
+  const skyEvents = [];
+  if (playMode === 'full') {
+    const flip = mirror ? -1 : 1;
+    if (Array.isArray(ex.sky) && ex.sky.length > 0) {
+      for (const [step, lenSteps, x01, endX01, w01] of ex.sky) {
+        if (step >= totalSteps) continue;
+        const x = Math.max(-0.92, Math.min(0.92, (x01 - 0.5) * 2 * flip));
+        const xEnd = Math.max(-0.92, Math.min(0.92, (endX01 - 0.5) * 2 * flip));
+        const halfWidth = Math.max(0.18, Math.min(0.55, w01 * 0.95));
+        skyEvents.push({
+          kind: lenSteps > 0 ? 'skyHold' : 'skyFlick',
+          step,
+          lenSteps,
+          x,
+          xEnd,
+          halfWidth,
+          dir: x >= 0 ? 'right' : 'left'
+        });
+      }
+    } else {
+      const holdLen = Math.max(4, Math.floor(totalSteps * 0.42));
+      skyEvents.push({
+        kind: 'skyHold',
+        step: 0,
+        lenSteps: holdLen,
+        x: -0.42 * flip,
+        xEnd: 0.42 * flip,
+        halfWidth: 0.32
+      });
+    }
+  }
+
+  return { events, skyEvents, totalSteps };
 }

@@ -211,6 +211,60 @@ export class AudioEngine {
     osc.stop(now + 0.03);
   }
 
+  playSkyFlickSound(dir, cfg) {
+    if (!this.ctx || !cfg.hitSound || cfg.hitVolume <= 0 || cfg.volume <= 0) return;
+    const now = this.ctx.currentTime;
+    // Crisp airy swipe transient
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(dir === 'left' ? 2800 : 3400, now);
+      filter.frequency.exponentialRampToValueAtTime(dir === 'left' ? 1400 : 5200, now + 0.04);
+      filter.Q.value = 1.6;
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(cfg.volume * 0.36, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.hitGain);
+      src.start(now);
+      src.stop(now + 0.046);
+    }
+
+    // Bright ascending crystalline swipe chime
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    const baseFreq = dir === 'left' ? 1046 : 1318;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.48, now + 0.065);
+    g.gain.setValueAtTime(cfg.volume * 0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+    osc.connect(g);
+    g.connect(this.hitGain);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  playSkyHoldTick(cfg) {
+    if (!this.ctx || !cfg.hitSound || cfg.hitVolume <= 0 || cfg.volume <= 0) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1760, now);
+    g.gain.setValueAtTime(cfg.volume * 0.055, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+    osc.connect(g);
+    g.connect(this.hitGain);
+    osc.start(now);
+    osc.stop(now + 0.036);
+  }
+
   playMetronome(isDownbeat, when, cfg) {
     if (!cfg.metronome) return;
     this.playTone(isDownbeat ? 96 : 89, when, 0.04, 0.32, null, cfg, [[1, 1]]);

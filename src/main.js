@@ -121,11 +121,20 @@ window.addEventListener('resize', () => {
 });
 
 // ==================== LIVE SETUP PREVIEW ====================
+const BETA_UNLOCK_KEY = 'in-falsus-beta-unlocked';
+function isBetaUnlocked() {
+  try {
+    return localStorage.getItem(BETA_UNLOCK_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function setLivePreview(exId) {
   const ex = EXERCISE_MAP[exId] || ALL_EXERCISES[0];
   const tier = PTT_TIER_MAP[ex.pttTier];
   activePreviewId = ex.id;
-  engine.setPreview(ex.id, cfg.mirror);
+  engine.setPreview(ex.id, cfg.mirror, cfg.playMode || 'keyboard');
 
   const tierBadge = tier ? `${tier.name}${tier.stars} · ${ex.constant.toFixed(1)}` : ex.tag;
   $('#pb-tag').textContent = tierBadge;
@@ -413,8 +422,13 @@ function updateSummary() {
   $('#bpm-display').textContent =
     Math.abs(rate - 1) > 0.01 ? `${cfg.bpm} → ${effBpm} BPM` : `${cfg.bpm} BPM`;
 
-  $('#note-count').textContent = `${chart.notes.length.toLocaleString()} NOTES`;
-  $('#breakdown-summary').textContent = `小单点 ${small} · 大单点 ${wide} · 长条 ${hold}`;
+  const skyCount = chart.skyNotes?.length || 0;
+  const totalShown = chart.notes.length + skyCount;
+  $('#note-count').textContent = `${totalShown.toLocaleString()} NOTES`;
+  $('#breakdown-summary').textContent =
+    cfg.playMode === 'full'
+      ? `小单点 ${small} · 大单点 ${wide} · 长条 ${hold} · 天键 ${skyCount}`
+      : `小单点 ${small} · 大单点 ${wide} · 长条 ${hold}`;
   const sec = Math.ceil(chart.end / 1000);
   $('#duration').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   $('#start-meta').textContent = `${effBpm} BPM`;
@@ -880,6 +894,7 @@ function renderHud(snap) {
   $('#combo').innerHTML = snap.combo > 1 ? `${snap.combo}<small>COMBO</small>` : '';
 
   const flags = [];
+  if (cfg.playMode === 'full') flags.push('FULL BETA');
   if (cfg.autoPlay) flags.push('AUTOPLAY');
   if (Math.abs((cfg.playRate || 1) - 1) > 0.01) flags.push(`${Number(cfg.playRate).toFixed(2)}×`);
   if (cfg.mirror) flags.push('MIRROR');
@@ -989,10 +1004,11 @@ function renderTeachingVisuals() {
   }
 }
 
-function spawnHitPopup({ laneStart, laneEnd, label, color, errMs, isWide }) {
+function spawnHitPopup({ laneStart, laneEnd, label, color, errMs, isWide, isSky, skyX }) {
   const lineZ = stage.getLineZ(cfg);
-  // Position cleanly above the chamfered keycaps so it never collides with A/S/D/F labels
-  const p = stage.projectLanePoint(laneStart, laneEnd, lineZ - 2.35, 0.72, cfg);
+  const p = isSky
+    ? stage.projectSkyPoint(skyX ?? 0, lineZ - 1.15, 0.36)
+    : stage.projectLanePoint(laneStart, laneEnd, lineZ - 2.35, 0.72, cfg);
   const el = document.createElement('div');
   el.className = `hit-text${isWide ? ' wide-hit' : ''}`;
   el.style.left = `${(p.x + 1) * window.innerWidth * 0.5}px`;
@@ -1085,11 +1101,15 @@ function showResultsModal(snap) {
   sub.textContent = '分物件命中统计 (NOTE TYPE BREAKDOWN)';
   container.append(sub);
 
-  for (const [label, bucket] of [
+  const breakdownRows = [
     ['小键单点 (Small Tap)', snap.typeStats.smallTap],
     ['跨轨大单点 (Wide Tap)', snap.typeStats.wideTap],
     ['长条与宽长条 (Holds)', snap.typeStats.hold]
-  ]) {
+  ];
+  if (cfg.playMode === 'full' && snap.typeStats.sky?.total > 0) {
+    breakdownRows.push(['天空滑键 / 天空长条 (Sky)', snap.typeStats.sky]);
+  }
+  for (const [label, bucket] of breakdownRows) {
     const row = document.createElement('div');
     row.className = 'result-row';
     row.innerHTML = `<span>${label}</span><strong>${fmtPct(bucket)}</strong>`;
@@ -1350,7 +1370,90 @@ function releasePointer(e) {
 window.addEventListener('pointerup', releasePointer);
 window.addEventListener('pointercancel', releasePointer);
 
+// Mouse horizontal tracking for Full Mode BETA Sky Slider & Sky Hold
+window.addEventListener('pointermove', (e) => {
+  if (cfg.playMode !== 'full') return;
+  if (engine.mode === 'playing' && cfg.autoPlay) return;
+  const w = Math.max(1, window.innerWidth);
+  const sens = Number(cfg.mouseSensitivity || 1.0);
+  const normX = ((e.clientX / w) - 0.5) * 2.5 * sens;
+  engine.setSkyCursor(normX);
+});
+
+// ==================== MODE SWITCHER & BETA SHARE-TO-UNLOCK ====================
+function syncModeUi() {
+  if (cfg.playMode === 'full' && !isBetaUnlocked()) {
+    cfg.playMode = 'keyboard';
+    saveConfig(cfg);
+  }
+  const isFull = cfg.playMode === 'full';
+  $('#mode-keyboard')?.classList.toggle('active', !isFull);
+  $('#mode-full')?.classList.toggle('active', isFull);
+  const caption = document.querySelector('.scene-caption');
+  if (caption) {
+    caption.innerHTML = isFull
+      ? '<span>IN FALSUS // FULL MODE (BETA) · FLOOR + WING + SKY</span><span>6K KEYBOARD + MOUSE SKY SLIDER &amp; HOLD</span>'
+      : '<span>IN FALSUS // KEYBOARD MODE · FLOOR + WING + WIDE</span><span>LEFT HAND 6K · SHIFT / A S D F / SPACE</span>';
+  }
+}
+
+function applyPlayMode(nextMode) {
+  cfg.playMode = nextMode === 'full' ? 'full' : 'keyboard';
+  judgementColors = saveConfig(cfg);
+  syncModeUi();
+  syncStageAndCamera();
+  setLivePreview(activePreviewId);
+  updateSummary();
+}
+
+function initModeAndBetaGate() {
+  const betaModal = $('#beta-modal');
+  $('#mode-keyboard').onclick = () => applyPlayMode('keyboard');
+  $('#mode-full').onclick = () => {
+    if (isBetaUnlocked()) {
+      applyPlayMode('full');
+    } else if (betaModal) {
+      betaModal.hidden = false;
+    }
+  };
+
+  $('#beta-cancel').onclick = () => {
+    if (betaModal) betaModal.hidden = true;
+  };
+
+  $('#beta-share-unlock').onclick = async () => {
+    const btn = $('#beta-share-unlock');
+    const shareText = `推荐一款免费开源的《In Falsus》6K+天键网页训练器【In Falsus 哈农 Pro】！153套实谱拆解+五指指法+天空滑键BETA测试，打开即玩：${window.location.href}（作者B站：https://space.bilibili.com/510685430 ）`;
+    try {
+      await navigator.clipboard.writeText(shareText);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = shareText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    try {
+      localStorage.setItem(BETA_UNLOCK_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    btn.textContent = '已复制分享文案，正在开启完整模式 BETA ✓';
+    setTimeout(() => {
+      if (betaModal) betaModal.hidden = true;
+      btn.textContent = '一键分享并加入 BETA 测试';
+      applyPlayMode('full');
+    }, 650);
+  };
+
+  syncModeUi();
+}
+
 // ==================== MAIN LOOP ====================
+initModeAndBetaGate();
 hydrateAllControls();
 restoreActiveTab();
 

@@ -1,4 +1,4 @@
-import { appendChartCycle, buildChart, buildPreviewEvents } from './patterns.js';
+import { appendChartCycle, buildChart, buildPreviewEvents, sampleSkyHoldX } from './patterns.js';
 
 const HOLD_GRACE_MS = 75;
 const WIDE_DOUBLE_GUARD_MS = 45;
@@ -54,16 +54,24 @@ export class GameEngine {
     this.typeStats = {
       smallTap: { hit: 0, total: 0 },
       wideTap: { hit: 0, total: 0 },
-      hold: { hit: 0, total: 0 }
+      hold: { hit: 0, total: 0 },
+      sky: { hit: 0, total: 0 }
     };
+
+    this.skyCursorX = 0;
+    this.skyHolding = false;
 
     this.preview = null;
     this.previewId = null;
   }
 
-  setPreview(exId, mirror) {
+  setSkyCursor(normX) {
+    this.skyCursorX = Math.max(-1, Math.min(1, Number(normX) || 0));
+  }
+
+  setPreview(exId, mirror, playMode = 'keyboard') {
     this.previewId = exId;
-    this.preview = buildPreviewEvents(exId, mirror);
+    this.preview = buildPreviewEvents(exId, mirror, playMode);
     if (this.mode === 'setup') {
       this.stage.clearNotes();
     }
@@ -96,8 +104,10 @@ export class GameEngine {
     this.typeStats = {
       smallTap: { hit: 0, total: 0 },
       wideTap: { hit: 0, total: 0 },
-      hold: { hit: 0, total: 0 }
+      hold: { hit: 0, total: 0 },
+      sky: { hit: 0, total: 0 }
     };
+    this.skyHolding = false;
 
     this.pressedKeys.clear();
     this.pressedLanes.fill(false);
@@ -165,6 +175,20 @@ export class GameEngine {
       if (Number.isFinite(n.lastHeldTime)) n.lastHeldTime = remap(n.lastHeldTime);
       for (const tk of n.ticks) {
         tk.time = remap(tk.time);
+      }
+    }
+    if (this.chart.skyNotes?.length) {
+      for (const sn of this.chart.skyNotes) {
+        sn.time = remap(sn.time);
+        sn.endTime = remap(sn.endTime);
+        sn.duration = Math.max(0, sn.endTime - sn.time);
+        if (Number.isFinite(sn.lastInsideTime)) sn.lastInsideTime = remap(sn.lastInsideTime);
+        if (sn.nodes) {
+          for (const nd of sn.nodes) nd.time = remap(nd.time);
+        }
+        if (sn.ticks) {
+          for (const tk of sn.ticks) tk.time = remap(tk.time);
+        }
       }
     }
     for (const sec of this.chart.sections) {
@@ -609,11 +633,191 @@ export class GameEngine {
     };
   }
 
+  _updateSkyNotes(dtSec) {
+    this.skyHolding = false;
+    if (!this.chart?.skyNotes?.length || this.cfg?.playMode !== 'full') return;
+
+    const judgeTime = this.time - (this.cfg?.offset ?? 0);
+    const maxWin = this.cfg.windows.at(-1)?.end ?? 100;
+    const auto = Boolean(this.cfg?.autoPlay);
+    const catchMargin = 0.17;
+
+    // Autoplay: smoothly glide cursor along active sky hold or toward next sky note
+    if (auto) {
+      let targetX = null;
+      for (const sn of this.chart.skyNotes) {
+        if (sn.state === 'done') continue;
+        if (sn.kind === 'skyHold' && judgeTime >= sn.time - 80 && judgeTime <= sn.endTime + 20) {
+          targetX = sampleSkyHoldX(sn, Math.max(sn.time, Math.min(sn.endTime, judgeTime)));
+          break;
+        }
+        if (sn.time >= judgeTime - 40 && sn.time <= judgeTime + 550) {
+          targetX = sn.x;
+          break;
+        }
+      }
+      if (targetX !== null) {
+        const blend = 1 - Math.exp(-dtSec * 22);
+        this.skyCursorX += (targetX - this.skyCursorX) * blend;
+      }
+    }
+
+    let hudDirty = false;
+    for (const sn of this.chart.skyNotes) {
+      if (sn.state === 'done') continue;
+      if (sn.time > judgeTime + maxWin + 3000) break;
+
+      if (sn.kind === 'skyFlick') {
+        const err = judgeTime - sn.time;
+        const inZone = auto || Math.abs(this.skyCursorX - sn.x) <= (sn.halfWidth || 0.32) + catchMargin;
+        if (!sn.headJudged && err >= -45 && err <= maxWin && inZone) {
+          sn.headJudged = true;
+          sn.state = 'done';
+          const winIdx = Math.abs(err) <= 55 ? 0 : Math.min(1, this.cfg.windows.length - 1);
+          this.resolvedCount++;
+          this.typeStats.sky.total++;
+          this.typeStats.sky.hit++;
+          this.windowCounts[winIdx]++;
+          this.combo++;
+          this.maxCombo = Math.max(this.maxCombo, this.combo);
+          this.scoreAcc += winIdx === 0 ? 1.0 : 0.85;
+          this.audio.playSkyFlickSound(sn.dir, this.cfg);
+          this.stage.triggerSkyFlash(1.0);
+          this.stage.spawnSkyBurst(sn.x, sn.halfWidth, '#e5a4ff', this.cfg);
+          this._applyEndlessHp(false, false, winIdx);
+          this.cb.onHitPopup({
+            isSky: true,
+            skyX: sn.x,
+            label: this.cfg.windows[winIdx].name,
+            color: this.judgementColors[winIdx % this.judgementColors.length],
+            errMs: null,
+            isWide: false
+          });
+          hudDirty = true;
+        } else if (!sn.headJudged && err > maxWin) {
+          sn.headJudged = true;
+          sn.state = 'done';
+          this.resolvedCount++;
+          this.typeStats.sky.total++;
+          this.windowCounts[this.cfg.windows.length]++;
+          this.combo = 0;
+          this._applyEndlessHp(true, false, -1);
+          this.cb.onHitPopup({
+            isSky: true,
+            skyX: sn.x,
+            label: this.cfg.missName,
+            color: this.judgementColors.at(-1),
+            errMs: null,
+            isWide: false
+          });
+          hudDirty = true;
+        }
+      } else if (sn.kind === 'skyHold') {
+        const totalDur = Math.max(1, sn.endTime - sn.time);
+        const f = Math.max(0, Math.min(1, (judgeTime - sn.time) / totalDur));
+        const cx = sampleSkyHoldX(sn, judgeTime);
+        const hw = (sn.halfWidth ?? 0.3) + ((sn.endHalfWidth ?? sn.halfWidth ?? 0.3) - (sn.halfWidth ?? 0.3)) * f;
+        const inside = auto || Math.abs(this.skyCursorX - cx) <= hw + catchMargin;
+
+        if (!sn.headJudged) {
+          const err = judgeTime - sn.time;
+          if (err >= -45 && err <= maxWin && inside) {
+            sn.headJudged = true;
+            sn.state = 'holding';
+            sn.lastInsideTime = judgeTime;
+            this.skyHolding = true;
+            this.resolvedCount++;
+            this.typeStats.sky.total++;
+            this.typeStats.sky.hit++;
+            this.windowCounts[0]++;
+            this.combo++;
+            this.maxCombo = Math.max(this.maxCombo, this.combo);
+            this.scoreAcc += 1.0;
+            this.audio.playSkyHoldTick(this.cfg);
+            this.stage.triggerSkyFlash(0.85);
+            this.stage.spawnSkyBurst(cx, hw, '#c49eff', this.cfg);
+            this._applyEndlessHp(false, false, 0);
+            hudDirty = true;
+          } else if (err > maxWin) {
+            sn.headJudged = true;
+            sn.state = 'dropped';
+            sn.dropped = true;
+            this.resolvedCount++;
+            this.typeStats.sky.total++;
+            this.windowCounts[this.cfg.windows.length]++;
+            this.combo = 0;
+            this._applyEndlessHp(true, false, -1);
+            this.cb.onHitPopup({
+              isSky: true,
+              skyX: cx,
+              label: this.cfg.missName,
+              color: this.judgementColors.at(-1),
+              errMs: null,
+              isWide: false
+            });
+            hudDirty = true;
+          }
+        }
+
+        if (sn.headJudged && sn.state !== 'done') {
+          if (inside && judgeTime <= sn.endTime + 40) {
+            sn.state = 'holding';
+            sn.dropped = false;
+            sn.lastInsideTime = judgeTime;
+            this.skyHolding = true;
+          } else if (sn.state === 'holding' && judgeTime - sn.lastInsideTime > 95) {
+            sn.state = 'dropped';
+            sn.dropped = true;
+          }
+
+          let allResolved = true;
+          for (const tk of sn.ticks) {
+            if (tk.resolved) continue;
+            if (judgeTime >= tk.time) {
+              tk.resolved = true;
+              const active = sn.state === 'holding' && (inside || judgeTime - sn.lastInsideTime <= 95);
+              this.resolvedCount++;
+              this.typeStats.sky.total++;
+              if (active) {
+                tk.hit = true;
+                this.typeStats.sky.hit++;
+                this.combo++;
+                this.maxCombo = Math.max(this.maxCombo, this.combo);
+                this.scoreAcc += 1.0;
+                this.windowCounts[0]++;
+                this.audio.playSkyHoldTick(this.cfg);
+                this.stage.triggerSkyFlash(0.65);
+                this.stage.spawnSkyBurst(cx, hw * 0.85, '#d2a8ff', this.cfg);
+                this._applyEndlessHp(false, true, 0);
+              } else {
+                tk.hit = false;
+                this.combo = 0;
+                this.windowCounts[this.cfg.windows.length]++;
+                this._applyEndlessHp(true, true, -1);
+              }
+              hudDirty = true;
+            } else {
+              allResolved = false;
+            }
+          }
+          if (allResolved && judgeTime >= sn.endTime) {
+            sn.state = 'done';
+          }
+        }
+      }
+    }
+
+    if (hudDirty) {
+      this.cb.onHud(this.getHudSnapshot());
+    }
+  }
+
   tick(dtSec, cfg) {
     if (this.mode === 'playing' && this.chart) {
       this.time = performance.now() - this.startPerf;
       this._runAutoPlay();
       this._updateMissesAndHolds();
+      this._updateSkyNotes(dtSec);
       this._scheduleAudio();
       this.cb.onHud(this.getHudSnapshot());
 
@@ -671,7 +875,9 @@ export class GameEngine {
         time: this.time,
         chart: this.chart,
         preview: this.preview,
-        pressedLanes: this.getActiveVisualLanes()
+        pressedLanes: this.getActiveVisualLanes(),
+        skyCursorX: this.skyCursorX,
+        skyHolding: this.skyHolding
       },
       cfg,
       dtSec

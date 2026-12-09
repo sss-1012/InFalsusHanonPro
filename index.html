@@ -16,6 +16,9 @@
       <span class="brand-sub">6-KEY WIDE &amp; HOLD STUDIO</span>
     </div>
     <div class="header-right">
+      <a class="bili-link-pill" href="https://space.bilibili.com/510685430" target="_blank" rel="noopener noreferrer" title="访问作者 B 站主页">
+        <span>作者 B站主页</span>
+      </a>
       <span class="status-pill"><i></i>LIVE 3D PREVIEW</span>
       <button id="fullscreen" class="icon-btn" title="全屏切换" aria-label="全屏切换">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -39,6 +42,16 @@
     </div>
 
     <aside class="settings">
+      <div class="mode-switcher" id="mode-switcher" role="tablist" aria-label="游玩模式切换">
+        <button id="mode-keyboard" class="mode-btn active" data-mode="keyboard">
+          <span>键盘模式</span>
+          <small>6K 地面+翼轨</small>
+        </button>
+        <button id="mode-full" class="mode-btn" data-mode="full">
+          <span>完整模式 <em class="beta-tag">BETA</em></span>
+          <small>6K + 鼠标天键/长条</small>
+        </button>
+      </div>
       <div class="tabs">
         <button data-tab="chart" class="active">PTT 技巧</button>
         <button data-tab="stats">能力成长</button>
@@ -464,6 +477,27 @@
         <button id="resume" class="primary">继续练习</button>
         <button id="restart" class="secondary">重新开始</button>
         <button id="back" class="text-button">返回编排设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL MODE BETA SHARE-TO-UNLOCK MODAL -->
+  <div id="beta-modal" class="mobile-notice" hidden role="dialog" aria-modal="true" aria-labelledby="beta-modal-title">
+    <div class="mobile-notice-card beta-modal-card">
+      <span class="eyebrow">FULL MODE · BETA ACCESS</span>
+      <h2 id="beta-modal-title">加入「完整模式」BETA 测试 <em class="beta-tag">BETA</em></h2>
+      <p>
+        <strong>完整模式</strong>在原有 6K 键盘轨道基础上，新增与《In Falsus》本体相同的<strong>天空滑键（Sky Slider）</strong>与<strong>天空长条（Sky Hold）</strong>，提取自 126 首实谱真实天键轨迹，支持鼠标横滑接键与自动打歌跟轨演示！
+      </p>
+      <p class="mn-sub">
+        点击下方按钮一键复制分享文案即可<strong>免费永久解锁 BETA 测试</strong>；也欢迎前往作者 B 站主页关注更新与反馈手感建议：
+      </p>
+      <div class="mobile-notice-actions">
+        <button id="beta-share-unlock" class="primary">一键分享并加入 BETA 测试</button>
+        <a id="beta-bili-link" class="secondary beta-bili-btn" href="https://space.bilibili.com/510685430" target="_blank" rel="noopener noreferrer">
+          前往作者 B 站主页（space.bilibili.com/510685430）
+        </a>
+        <button id="beta-cancel" class="text-button">暂不体验，继续键盘模式</button>
       </div>
     </div>
   </div>

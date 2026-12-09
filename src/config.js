@@ -71,6 +71,8 @@ export const VIEW_PRESETS = {
 };
 
 export const DEFAULTS = {
+  playMode: 'keyboard', // 'keyboard' (6K only) | 'full' (6K + Mouse Sky Flick & Sky Hold)
+  mouseSensitivity: 1.0,
   selectedId: 'chronomia3',
   pttTier: 'red',
   activeCategory: 'all',
