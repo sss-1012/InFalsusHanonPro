@@ -1007,10 +1007,10 @@ function renderTeachingVisuals() {
 function spawnHitPopup({ laneStart, laneEnd, label, color, errMs, isWide, isSky, skyX }) {
   const lineZ = stage.getLineZ(cfg);
   const p = isSky
-    ? stage.projectSkyPoint(skyX ?? 0, lineZ - 1.15, 0.36)
+    ? stage.projectSkyPoint(skyX ?? 0, lineZ - 0.6, 0.58)
     : stage.projectLanePoint(laneStart, laneEnd, lineZ - 2.35, 0.72, cfg);
   const el = document.createElement('div');
-  el.className = `hit-text${isWide ? ' wide-hit' : ''}`;
+  el.className = `hit-text${isWide ? ' wide-hit' : ''}${isSky ? ' sky-hit' : ''}`;
   el.style.left = `${(p.x + 1) * window.innerWidth * 0.5}px`;
   el.style.top = `${(1 - p.y) * window.innerHeight * 0.5}px`;
   el.style.color = color;

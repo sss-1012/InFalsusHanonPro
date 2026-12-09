@@ -832,8 +832,7 @@ export class GameEngine {
                 this.scoreAcc += 1.0;
                 this.windowCounts[0]++;
                 this.audio.playSkyHoldTick(this.cfg);
-                this.stage.triggerSkyFlash(0.65);
-                this.stage.spawnSkyBurst(cx, hw * 0.85, '#d2a8ff', this.cfg);
+                this.stage.triggerSkyFlash(0.32);
                 this._applyEndlessHp(false, true, 0);
               } else {
                 tk.hit = false;

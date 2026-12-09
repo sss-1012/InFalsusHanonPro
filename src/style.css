@@ -2267,3 +2267,10 @@ label,
   background: rgba(251, 114, 153, 0.24);
   border-color: rgba(255, 165, 200, 0.8);
 }
+
+/* Subtle non-blocking sky hit popup */
+.hit-text.sky-hit {
+  font-size: 13px;
+  opacity: 0.78;
+  text-shadow: 0 0 8px rgba(180, 120, 255, 0.45);
+}

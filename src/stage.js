@@ -569,44 +569,42 @@ function createGlowBeamTexture(rgbaTop, rgbaBot) {
 
 function createSkyFlickTexture(dir) {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
+  c.width = 512;
+  c.height = 160;
   const g = c.getContext('2d');
   const isLeft = dir === 'left';
 
-  // Distinct left (cyan-violet) vs right (rose-magenta) directional flick bar
-  const bg = g.createLinearGradient(0, 0, 256, 0);
+  // Sleek translucent crystal body with strong directional gradient
+  const bg = g.createLinearGradient(0, 0, 512, 0);
   if (isLeft) {
-    bg.addColorStop(0, 'rgba(92, 236, 255, 0.98)');
-    bg.addColorStop(0.45, 'rgba(138, 128, 255, 0.96)');
-    bg.addColorStop(1, 'rgba(116, 70, 232, 0.88)');
+    bg.addColorStop(0, 'rgba(72, 238, 255, 0.96)');
+    bg.addColorStop(0.5, 'rgba(130, 134, 255, 0.92)');
+    bg.addColorStop(1, 'rgba(116, 72, 235, 0.82)');
   } else {
-    bg.addColorStop(0, 'rgba(176, 62, 168, 0.88)');
-    bg.addColorStop(0.55, 'rgba(244, 108, 190, 0.96)');
-    bg.addColorStop(1, 'rgba(255, 198, 232, 0.98)');
+    bg.addColorStop(0, 'rgba(176, 60, 168, 0.82)');
+    bg.addColorStop(0.5, 'rgba(244, 108, 194, 0.92)');
+    bg.addColorStop(1, 'rgba(255, 198, 236, 0.96)');
   }
   g.fillStyle = bg;
-  g.fillRect(0, 0, 256, 128);
+  g.fillRect(4, 4, 504, 152);
 
-  // Crisp pure white outer glowing rails
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 256, 10);
-  g.fillRect(0, 114, 256, 14);
-  g.fillRect(0, 0, 10, 128);
-  g.fillRect(246, 0, 10, 128);
-
-  // Bold high-contrast directional swipe chevrons (<<< left / >>> right)
+  // Crisp glowing frame border
   g.strokeStyle = '#ffffff';
-  g.lineWidth = 10;
+  g.lineWidth = 8;
+  g.strokeRect(4, 4, 504, 152);
+
+  // Bold, razor-sharp directional chevrons (<<< left / >>> right)
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 14;
   g.lineCap = 'round';
   g.lineJoin = 'round';
   const sign = isLeft ? -1 : 1;
-  for (const offset of [-52, 0, 52]) {
-    const cx = 128 + offset;
+  for (const offset of [-115, 0, 115]) {
+    const cx = 256 + offset;
     g.beginPath();
-    g.moveTo(cx - sign * 18, 28);
-    g.lineTo(cx + sign * 14, 64);
-    g.lineTo(cx - sign * 18, 100);
+    g.moveTo(cx - sign * 30, 34);
+    g.lineTo(cx + sign * 24, 80);
+    g.lineTo(cx - sign * 30, 126);
     g.stroke();
   }
 
@@ -1437,34 +1435,37 @@ export class StageRenderer {
     const lineZ = this.getLineZ(cfg);
     const wx = (normX ?? 0) * SKY_HALF_W;
     const col = new THREE.Color(colorHex || '#d89eff');
+    // Compact, low-opacity ring right on the sky rail so it NEVER blocks sightlines
     const mat = new THREE.MeshBasicMaterial({
       color: col,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.45,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false
     });
     const ring = new THREE.Mesh(this.geoRing, mat);
-    ring.position.set(wx, SKY_Y + 0.04, lineZ);
-    const baseScaleX = Math.max(0.8, (halfWidth ?? 0.3) * SKY_HALF_W * 1.15);
-    ring.scale.set(baseScaleX, 0.85, 1);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(wx, SKY_Y + 0.02, lineZ);
+    const baseScaleX = Math.max(0.42, Math.min(0.85, (halfWidth ?? 0.28) * SKY_HALF_W * 0.65));
+    ring.scale.set(baseScaleX, 0.48, 1);
     this.fxGroup.add(ring);
 
+    // Subtle thin horizontal glint along the sky bar (no tall vertical wall!)
     const flareMat = new THREE.MeshBasicMaterial({
       color: col,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.36,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false
     });
     const flare = new THREE.Mesh(this.geoUnitPlane, flareMat);
-    flare.position.set(wx, SKY_Y + 0.16, lineZ);
-    flare.scale.set(baseScaleX * 1.2, 0.75, 1);
+    flare.position.set(wx, SKY_Y + 0.04, lineZ);
+    flare.scale.set(baseScaleX * 1.15, 0.14, 1);
     this.fxGroup.add(flare);
 
-    this.bursts.push({ ring, mat, flare, flareMat, baseScaleX, age: 0, life: 0.24 });
+    this.bursts.push({ ring, mat, flare, flareMat, baseScaleX, age: 0, life: 0.16, isSky: true });
   }
 
   _createSkyNoteMesh(sn) {
@@ -1517,16 +1518,32 @@ export class StageRenderer {
       return { kind: 'skyHold', group, ribbon, geo, mat, headCap, capMat, segs };
     }
 
-    // Sky Flick / Slider Note
+    // Sky Flick / Directional Swipe Note:
+    // Upright slightly-tilted crystal plate facing camera so <<< / >>> chevrons are 100% crisp,
+    // paired with a thin glowing horizontal timing bar on the exact sky plane!
     const mat = sn.dir === 'left' ? this.matSkyFlick.left : this.matSkyFlick.right;
-    const w = Math.max(0.75, (sn.halfWidth || 0.32) * 2 * SKY_HALF_W);
-    const bar = new THREE.Mesh(this.geoNotePrism, mat);
-    bar.scale.set(w, 0.13, 0.56);
-    bar.position.y = SKY_Y;
-    group.add(bar);
+    const w = Math.max(0.85, (sn.halfWidth || 0.32) * 2 * SKY_HALF_W);
 
+    const holder = new THREE.Group();
+    const face = new THREE.Mesh(this.geoUnitPlane, mat);
+    face.scale.set(w, 0.34, 1);
+    face.position.y = 0.17;
+    face.rotation.x = -0.22; // tilted slightly back toward camera for razor-sharp readability
+    holder.add(face);
+
+    const baseMat = new THREE.MeshBasicMaterial({
+      color: sn.dir === 'left' ? '#7ef4ff' : '#ff9ee0',
+      transparent: true,
+      opacity: 0.92
+    });
+    const baseBar = new THREE.Mesh(this.geoUnitBox, baseMat);
+    baseBar.scale.set(w, 0.045, 0.16);
+    baseBar.position.y = 0.02;
+    holder.add(baseBar);
+
+    group.add(holder);
     this.notesGroup.add(group);
-    return { kind: 'skyFlick', group, bar };
+    return { kind: 'skyFlick', group, bar: holder, capMat: baseMat };
   }
 
   removeSkyNoteMesh(key) {
@@ -1716,10 +1733,17 @@ export class StageRenderer {
         this.bursts.splice(i, 1);
       } else {
         const ease = 1 - Math.pow(1 - p, 3);
-        b.ring.scale.set(b.baseScaleX * (0.85 + ease * 1.35), 0.85 + ease * 1.35, 1);
-        b.mat.opacity = (1 - p) * 0.92;
-        b.flare.scale.y = 1.15 * (1 - p * 0.65);
-        b.flareMat.opacity = (1 - p) * 0.65;
+        if (b.isSky) {
+          b.ring.scale.set(b.baseScaleX * (0.9 + ease * 0.45), 0.48 * (0.9 + ease * 0.45), 1);
+          b.mat.opacity = (1 - p) * 0.42;
+          b.flare.scale.y = 0.14 * (1 - p * 0.5);
+          b.flareMat.opacity = (1 - p) * 0.34;
+        } else {
+          b.ring.scale.set(b.baseScaleX * (0.85 + ease * 1.35), 0.85 + ease * 1.35, 1);
+          b.mat.opacity = (1 - p) * 0.92;
+          b.flare.scale.y = 1.15 * (1 - p * 0.65);
+          b.flareMat.opacity = (1 - p) * 0.65;
+        }
       }
     }
 
