@@ -516,8 +516,9 @@ export class GameEngine {
       this.maxCombo = Math.max(this.maxCombo, this.combo);
       this._applyEndlessHp(false, false, winIdx);
 
-      // Weight: EXACT+ (idx 0) = 1.0, others smoothly scaled by timing precision
-      const weight = winIdx === 0 ? 1.0 : Math.max(0.25, 1 - Math.abs(errMs) / (maxWin * 1.15));
+      // Judgement weight tuned for 100,000,000 max score (92M judgement + 8M combo):
+      // Full Combo (0 break) reliably achieves EX (>= 98,000,000), while EX+ (>= 99,000,000) rewards precision.
+      const weight = this._judgementWeight(winIdx);
       this.scoreAcc += weight;
       this.errors.push(errMs);
       if (Math.abs(errMs) > (this.cfg.windows[0]?.end ?? 25)) {
@@ -629,9 +630,22 @@ export class GameEngine {
     }
   }
 
+  _judgementWeight(winIdx) {
+    if (winIdx < 0) return 0;
+    if (winIdx === 0) return 1.0;
+    const count = this.cfg?.windows?.length ?? 3;
+    if (count <= 2) return 0.94;
+    if (winIdx === 1) return 0.99;
+    if (winIdx >= count - 1) return 0.91;
+    const t = (winIdx - 1) / Math.max(1, count - 2);
+    return 0.99 - t * 0.08;
+  }
+
   getHudSnapshot() {
     const total = Math.max(1, this.chart?.totalJudgements ?? 1);
-    const score9 = Math.round((this.scoreAcc / total) * 1000000000);
+    const judgeScore = (this.scoreAcc / total) * 92000000;
+    const comboScore = (this.maxCombo / total) * 8000000;
+    const score9 = Math.min(100000000, Math.round(judgeScore + comboScore));
     const acc = this.resolvedCount ? (this.scoreAcc / this.resolvedCount) * 100 : 100;
     const progress = this.chart?.end ? Math.min(100, (this.time / this.chart.end) * 100) : 0;
 
@@ -726,7 +740,7 @@ export class GameEngine {
           this.windowCounts[winIdx]++;
           this.combo++;
           this.maxCombo = Math.max(this.maxCombo, this.combo);
-          this.scoreAcc += winIdx === 0 ? 1.0 : 0.85;
+          this.scoreAcc += this._judgementWeight(winIdx);
           this.audio.playSkyFlickSound(sn.dir, this.cfg);
           this.stage.triggerSkyFlash(1.0);
           this.stage.spawnSkyBurst(sn.x, sn.halfWidth, sn.dir === 'left' ? '#78f0ff' : '#ff8ed4', this.cfg);

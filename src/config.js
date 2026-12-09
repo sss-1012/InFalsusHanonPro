@@ -144,17 +144,19 @@ export function formatKeyLabel(code) {
   return code.replace(/^Key|^Digit/, '');
 }
 
+export const MAX_SCORE = 100000000;
+
 export function formatScore9(val) {
-  const s = String(Math.max(0, Math.min(999999999, Math.round(val)))).padStart(9, '0');
+  const s = String(Math.max(0, Math.min(MAX_SCORE, Math.round(val)))).padStart(9, '0');
   return `${s.slice(0, 3)}'${s.slice(3, 6)}'${s.slice(6, 9)}`;
 }
 
 export function computeGrade(score9) {
-  if (score9 >= 990000000) return { label: 'EX+', color: '#f5b8ff' };
-  if (score9 >= 980000000) return { label: 'EX', color: '#c48aff' };
-  if (score9 >= 950000000) return { label: 'AA', color: '#58e8ff' };
-  if (score9 >= 920000000) return { label: 'A', color: '#70f4c4' };
-  if (score9 >= 890000000) return { label: 'B', color: '#ffd166' };
+  if (score9 >= 99000000) return { label: 'EX+', color: '#f5b8ff' };
+  if (score9 >= 98000000) return { label: 'EX', color: '#c48aff' };
+  if (score9 >= 95000000) return { label: 'AA', color: '#58e8ff' };
+  if (score9 >= 92000000) return { label: 'A', color: '#70f4c4' };
+  if (score9 >= 89000000) return { label: 'B', color: '#ffd166' };
   return { label: 'C', color: '#ff7088' };
 }
 
