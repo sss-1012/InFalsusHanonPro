@@ -120,14 +120,52 @@ window.addEventListener('resize', () => {
   updateLaneLabels();
 });
 
-// ==================== LIVE SETUP PREVIEW ====================
-const BETA_UNLOCK_KEY = 'in-falsus-beta-unlocked';
-function isBetaUnlocked() {
+// ==================== LIVE SETUP PREVIEW & BETA INVITE AUTH ====================
+const BETA_API_BASE = 'https://infalsus-beta-invite-api.shufangt7693.workers.dev';
+const BETA_AUTH_KEY = 'in-falsus-beta-auth-v2';
+const BETA_UID_KEY = 'in-falsus-beta-uid-v1';
+
+function getOrCreateBetaUserId() {
   try {
-    return localStorage.getItem(BETA_UNLOCK_KEY) === '1';
+    let uid = localStorage.getItem(BETA_UID_KEY);
+    if (!uid || uid.length < 8) {
+      uid =
+        typeof crypto?.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(BETA_UID_KEY, uid);
+    }
+    return uid;
   } catch {
-    return false;
+    return `u-ephemeral-${Date.now().toString(36)}`;
   }
+}
+
+function loadBetaAuth() {
+  try {
+    const raw = localStorage.getItem(BETA_AUTH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.betaToken === 'string' && parsed.betaToken.includes('.')) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveBetaAuth(authObj) {
+  try {
+    if (!authObj) localStorage.removeItem(BETA_AUTH_KEY);
+    else localStorage.setItem(BETA_AUTH_KEY, JSON.stringify(authObj));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function isBetaUnlocked() {
+  return Boolean(loadBetaAuth()?.betaToken);
 }
 
 function setLivePreview(exId) {
@@ -1380,7 +1418,34 @@ window.addEventListener('pointermove', (e) => {
   engine.setSkyCursor(normX);
 });
 
-// ==================== MODE SWITCHER & BETA SHARE-TO-UNLOCK ====================
+// ==================== MODE SWITCHER & BETA INVITE GATE ====================
+async function copyTextWithFallback(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function buildBetaShareText(inviteKey) {
+  const baseUrl = `${window.location.origin}${window.location.pathname}`;
+  const inviteUrl = `${baseUrl}?invite=${encodeURIComponent(inviteKey)}`;
+  return `送你一枚《In Falsus 哈农 Pro》完整模式 BETA 专属邀请码（一人一码）：${inviteKey} ，点开链接直接兑换解锁天空滑键+长条训练：${inviteUrl} （作者 B 站：https://space.bilibili.com/510685430 ）`;
+}
+
 function syncModeUi() {
   if (cfg.playMode === 'full' && !isBetaUnlocked()) {
     cfg.playMode = 'keyboard';
@@ -1389,6 +1454,17 @@ function syncModeUi() {
   const isFull = cfg.playMode === 'full';
   $('#mode-keyboard')?.classList.toggle('active', !isFull);
   $('#mode-full')?.classList.toggle('active', isFull);
+
+  const auth = loadBetaAuth();
+  const inviteBar = $('#beta-invite-bar');
+  if (inviteBar) {
+    const showBar = Boolean(isFull && auth?.myInviteKey);
+    inviteBar.hidden = !showBar;
+    if (showBar) {
+      $('#beta-my-key').textContent = auth.myInviteKey;
+    }
+  }
+
   const caption = document.querySelector('.scene-caption');
   if (caption) {
     caption.innerHTML = isFull
@@ -1406,14 +1482,73 @@ function applyPlayMode(nextMode) {
   updateSummary();
 }
 
+function mapRedeemError(code) {
+  switch (code) {
+    case 'KEY_NOT_FOUND':
+      return '邀请码不存在，请检查是否复制完整（含 BETA- 前缀与短横线）';
+    case 'KEY_ALREADY_USED':
+      return '该邀请码已被使用（一人一码，每个邀请码仅可兑换一次）';
+    case 'SELF_INVITE_FORBIDDEN':
+      return '不能兑换自己的专属邀请码，请分享给好友使用';
+    case 'USER_ALREADY_BETA':
+      return '当前浏览器已拥有 BETA 资格，无需重复兑换';
+    case 'INVALID_KEY_FORMAT':
+      return '请输入有效的邀请码格式（例如 BETA-XXXXX-XXXXX-XXXXX-XXXXX）';
+    default:
+      return `兑换未成功（${code || 'UNKNOWN'}），请稍后重试`;
+  }
+}
+
+async function verifySavedBetaTokenInBackground() {
+  const auth = loadBetaAuth();
+  if (!auth?.betaToken) return;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(`${BETA_API_BASE}/api/status`, {
+      headers: { Authorization: `Bearer ${auth.betaToken}` },
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (res.status === 401 || res.status === 403) {
+      saveBetaAuth(null);
+      if (cfg.playMode === 'full') {
+        applyPlayMode('keyboard');
+      } else {
+        syncModeUi();
+      }
+    }
+  } catch {
+    // Offline or transient network issue: keep local unlock intact
+  }
+}
+
 function initModeAndBetaGate() {
   const betaModal = $('#beta-modal');
+  const redeemPanel = $('#beta-redeem-panel');
+  const successPanel = $('#beta-success-panel');
+  const keyInput = $('#beta-key-input');
+  const redeemBtn = $('#beta-redeem-btn');
+  const redeemMsg = $('#beta-redeem-msg');
+  const newKeyCode = $('#beta-new-key-code');
+
+  const openBetaModal = (prefillKey = '') => {
+    if (!betaModal) return;
+    redeemPanel.hidden = false;
+    successPanel.hidden = true;
+    redeemMsg.textContent = '';
+    redeemMsg.classList.remove('ok');
+    if (prefillKey) keyInput.value = prefillKey.trim().toUpperCase();
+    betaModal.hidden = false;
+    setTimeout(() => keyInput?.focus(), 60);
+  };
+
   $('#mode-keyboard').onclick = () => applyPlayMode('keyboard');
   $('#mode-full').onclick = () => {
     if (isBetaUnlocked()) {
       applyPlayMode('full');
-    } else if (betaModal) {
-      betaModal.hidden = false;
+    } else {
+      openBetaModal();
     }
   };
 
@@ -1421,35 +1556,95 @@ function initModeAndBetaGate() {
     if (betaModal) betaModal.hidden = true;
   };
 
-  $('#beta-share-unlock').onclick = async () => {
-    const btn = $('#beta-share-unlock');
-    const shareText = `推荐一款免费开源的《In Falsus》6K+天键网页训练器【In Falsus 哈农 Pro】！153套实谱拆解+五指指法+天空滑键BETA测试，打开即玩：${window.location.href}（作者B站：https://space.bilibili.com/510685430 ）`;
-    try {
-      await navigator.clipboard.writeText(shareText);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = shareText;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.append(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
+  const submitRedeem = async () => {
+    const inviteKey = (keyInput.value || '').trim().toUpperCase();
+    if (!inviteKey || inviteKey.length < 8) {
+      redeemMsg.classList.remove('ok');
+      redeemMsg.textContent = mapRedeemError('INVALID_KEY_FORMAT');
+      return;
     }
+
+    redeemBtn.disabled = true;
+    redeemBtn.textContent = '验证中…';
+    redeemMsg.classList.remove('ok');
+    redeemMsg.textContent = '';
+
     try {
-      localStorage.setItem(BETA_UNLOCK_KEY, '1');
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 14000);
+      const res = await fetch(`${BETA_API_BASE}/api/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inviteKey, userId: getOrCreateBetaUserId() }),
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.ok) {
+        redeemMsg.textContent = mapRedeemError(data.error || `HTTP_${res.status}`);
+        return;
+      }
+
+      saveBetaAuth({
+        userId: data.userId,
+        betaToken: data.betaToken,
+        myInviteKey: data.newInviteKey,
+        unlockedAt: Date.now(),
+      });
+
+      newKeyCode.textContent = data.newInviteKey || '';
+      redeemPanel.hidden = true;
+      successPanel.hidden = false;
+      syncModeUi();
     } catch {
-      // ignore storage errors
+      redeemMsg.textContent =
+        '连接邀请服务器失败（国内直连环境可能需要开启网络加速后重试，也可前往作者 B 站私信反馈）';
+    } finally {
+      redeemBtn.disabled = false;
+      redeemBtn.textContent = '兑换解锁';
     }
-    btn.textContent = '已复制分享文案，正在开启完整模式 BETA ✓';
-    setTimeout(() => {
-      if (betaModal) betaModal.hidden = true;
-      btn.textContent = '一键分享并加入 BETA 测试';
-      applyPlayMode('full');
-    }, 650);
   };
 
+  redeemBtn.onclick = submitRedeem;
+  keyInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitRedeem();
+    }
+  });
+
+  $('#beta-copy-new-key').onclick = async () => {
+    const k = newKeyCode.textContent.trim();
+    if (!k) return;
+    await copyTextWithFallback(buildBetaShareText(k));
+    const btn = $('#beta-copy-new-key');
+    btn.textContent = '已复制 ✓';
+    setTimeout(() => (btn.textContent = '复制分享文案'), 1800);
+  };
+
+  $('#beta-copy-my-key').onclick = async () => {
+    const auth = loadBetaAuth();
+    if (!auth?.myInviteKey) return;
+    await copyTextWithFallback(buildBetaShareText(auth.myInviteKey));
+    const btn = $('#beta-copy-my-key');
+    btn.textContent = '已复制 ✓';
+    setTimeout(() => (btn.textContent = '复制分享'), 1800);
+  };
+
+  $('#beta-enter-full').onclick = () => {
+    if (betaModal) betaModal.hidden = true;
+    applyPlayMode('full');
+  };
+
+  // Auto-open modal with pre-filled key if visitor arrived via ?invite=BETA-...
+  const urlInvite = new URLSearchParams(window.location.search).get('invite');
+  if (urlInvite && !isBetaUnlocked()) {
+    openBetaModal(urlInvite);
+  }
+
   syncModeUi();
+  verifySavedBetaTokenInBackground();
 }
 
 // ==================== MAIN LOOP ====================

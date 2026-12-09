@@ -52,6 +52,13 @@
           <small>6K + 鼠标天键/长条</small>
         </button>
       </div>
+      <div id="beta-invite-bar" class="beta-invite-bar" hidden>
+        <div class="bib-meta">
+          <span class="bib-label">你的专属邀请码</span>
+          <code id="beta-my-key" class="bib-code"></code>
+        </div>
+        <button id="beta-copy-my-key" class="bib-copy-btn" type="button">复制分享</button>
+      </div>
       <div class="tabs">
         <button data-tab="chart" class="active">PTT 技巧</button>
         <button data-tab="stats">能力成长</button>
@@ -481,7 +488,7 @@
     </div>
   </div>
 
-  <!-- FULL MODE BETA SHARE-TO-UNLOCK MODAL -->
+  <!-- FULL MODE BETA INVITE MODAL -->
   <div id="beta-modal" class="mobile-notice" hidden role="dialog" aria-modal="true" aria-labelledby="beta-modal-title">
     <div class="mobile-notice-card beta-modal-card">
       <span class="eyebrow">FULL MODE · BETA ACCESS</span>
@@ -489,15 +496,57 @@
       <p>
         <strong>完整模式</strong>在原有 6K 键盘轨道基础上，新增与《In Falsus》本体相同的<strong>天空滑键（Sky Slider）</strong>与<strong>天空长条（Sky Hold）</strong>，提取自 126 首实谱真实天键轨迹，支持鼠标横滑接键与自动打歌跟轨演示！
       </p>
-      <p class="mn-sub">
-        点击下方按钮一键复制分享文案即可<strong>免费永久解锁 BETA 测试</strong>；也欢迎前往作者 B 站主页关注更新与反馈手感建议：
-      </p>
-      <div class="mobile-notice-actions">
-        <button id="beta-share-unlock" class="primary">一键分享并加入 BETA 测试</button>
-        <a id="beta-bili-link" class="secondary beta-bili-btn" href="https://space.bilibili.com/510685430" target="_blank" rel="noopener noreferrer">
-          前往作者 B 站主页（space.bilibili.com/510685430）
-        </a>
-        <button id="beta-cancel" class="text-button">暂不体验，继续键盘模式</button>
+
+      <div id="beta-redeem-panel">
+        <div class="beta-pathway">
+          <div class="beta-pathway-head">
+            <span class="bp-badge">途径 1</span>
+            <strong>输入好友邀请码解锁（一人一码）</strong>
+          </div>
+          <div class="beta-key-row">
+            <input
+              id="beta-key-input"
+              class="beta-key-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="输入邀请码，如 BETA-XXXXX-XXXXX-XXXXX-XXXXX"
+            />
+            <button id="beta-redeem-btn" class="primary beta-redeem-btn" type="button">兑换解锁</button>
+          </div>
+          <div id="beta-redeem-msg" class="beta-redeem-msg" role="alert" aria-live="polite"></div>
+        </div>
+
+        <div class="beta-pathway beta-dm-box">
+          <div class="beta-pathway-head">
+            <span class="bp-badge bp-badge-pink">途径 2</span>
+            <strong>不想分享？关注作者即可领取测试资格</strong>
+          </div>
+          <p class="mn-sub">
+            暂无好友邀请码也不想转发？前往作者 B 站主页<strong>关注后私信领取</strong>专属测试邀请码；兑换解锁后你还会获得一枚新的专属邀请码，可随时转赠给好友！
+          </p>
+          <a id="beta-bili-link" class="secondary beta-bili-btn" href="https://space.bilibili.com/510685430" target="_blank" rel="noopener noreferrer">
+            前往作者 B 站主页（关注后私信领码）
+          </a>
+        </div>
+
+        <div class="mobile-notice-actions">
+          <button id="beta-cancel" class="text-button" type="button">暂不体验，继续键盘模式</button>
+        </div>
+      </div>
+
+      <div id="beta-success-panel" class="beta-success-panel" hidden>
+        <div class="beta-success-banner">已永久解锁「完整模式 BETA」！</div>
+        <p class="mn-sub">
+          已为你生成一枚<strong>专属邀请码</strong>（一人一码，可分享给 1 位好友解锁完整模式）：
+        </p>
+        <div class="beta-new-key-box">
+          <code id="beta-new-key-code"></code>
+          <button id="beta-copy-new-key" class="secondary" type="button">复制分享文案</button>
+        </div>
+        <div class="mobile-notice-actions">
+          <button id="beta-enter-full" class="primary" type="button">立即进入完整模式 BETA</button>
+        </div>
       </div>
     </div>
   </div>

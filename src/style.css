@@ -2246,13 +2246,170 @@ label,
   box-shadow: 0 0 8px rgba(236, 72, 153, 0.45);
 }
 .beta-modal-card {
+  max-width: 480px;
   border-color: rgba(202, 138, 255, 0.48);
   box-shadow: 0 20px 64px rgba(0, 0, 0, 0.72), 0 0 34px rgba(182, 112, 255, 0.22);
 }
-.beta-bili-btn {
+.beta-pathway {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(16, 22, 36, 0.78);
+  border: 1px solid rgba(140, 170, 220, 0.2);
+}
+.beta-dm-box {
+  background: rgba(38, 16, 36, 0.52);
+  border-color: rgba(251, 114, 153, 0.34);
+}
+.beta-pathway-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: #f3f7ff;
+}
+.bp-badge {
   display: inline-flex;
   align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #09131e;
+  background: linear-gradient(135deg, #62f2ff, #9fa8ff);
+}
+.bp-badge-pink {
+  color: #fff;
+  background: linear-gradient(135deg, #f43f8e, #fb7299);
+}
+.beta-key-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.beta-key-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(130, 170, 220, 0.32);
+  background: rgba(8, 12, 22, 0.9);
+  color: #eef8ff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  outline: none;
+}
+.beta-key-input:focus {
+  border-color: rgba(120, 236, 255, 0.78);
+  box-shadow: 0 0 0 2px rgba(100, 230, 255, 0.16);
+}
+.beta-redeem-btn {
+  flex: 0 0 auto;
+  width: auto !important;
+  min-width: 92px;
+  white-space: nowrap;
+  padding: 9px 14px;
+  font-size: 13px;
+}
+.beta-redeem-msg {
+  margin-top: 7px;
+  font-size: 12px;
+  min-height: 16px;
+  color: #ff8aa8;
+}
+.beta-redeem-msg.ok {
+  color: #6df7c8;
+}
+.beta-success-panel {
+  margin-top: 12px;
+}
+.beta-success-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(46, 213, 152, 0.16);
+  border: 1px solid rgba(78, 240, 180, 0.45);
+  color: #88ffd2;
+  font-weight: 800;
+  font-size: 14px;
+  text-align: center;
+  margin-bottom: 10px;
+}
+.beta-new-key-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(10, 15, 28, 0.92);
+  border: 1px solid rgba(168, 130, 255, 0.45);
+  margin: 8px 0 12px;
+}
+.beta-new-key-box code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #e6d4ff;
+  word-break: break-all;
+}
+.beta-new-key-box button {
+  flex: 0 0 auto;
+  width: auto !important;
+  white-space: nowrap;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+.beta-invite-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(138, 92, 246, 0.14);
+  border: 1px solid rgba(188, 140, 255, 0.34);
+}
+.bib-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bib-label {
+  font-size: 10px;
+  color: #c8b6f5;
+  font-weight: 700;
+}
+.bib-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #f4ebff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bib-copy-btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(196, 150, 255, 0.45);
+  background: rgba(168, 110, 255, 0.22);
+  color: #f6eaff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bib-copy-btn:hover {
+  background: rgba(168, 110, 255, 0.36);
+}
+.beta-bili-btn {
+  display: flex;
+  width: 100%;
+  align-items: center;
   justify-content: center;
+  margin-top: 8px;
   padding: 10px 14px;
   border-radius: 10px;
   text-decoration: none;
