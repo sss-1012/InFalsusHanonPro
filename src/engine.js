@@ -60,13 +60,46 @@ export class GameEngine {
 
     this.skyCursorX = 0;
     this.skyHolding = false;
+    this.skyMoveHistory = []; // rolling [{ t, x }] for directional flick velocity detection
 
     this.preview = null;
     this.previewId = null;
   }
 
   setSkyCursor(normX) {
-    this.skyCursorX = Math.max(-1, Math.min(1, Number(normX) || 0));
+    const clamped = Math.max(-1, Math.min(1, Number(normX) || 0));
+    const now = performance.now();
+    this.skyMoveHistory.push({ t: now, x: clamped });
+    // Keep last ~140ms of horizontal mouse motion for directional flick detection
+    const cutoff = now - 140;
+    while (this.skyMoveHistory.length > 2 && this.skyMoveHistory[0].t < cutoff) {
+      this.skyMoveHistory.shift();
+    }
+    this.skyCursorX = clamped;
+  }
+
+  _checkSkyFlickSwipe(dir, targetX, halfWidth) {
+    const hist = this.skyMoveHistory;
+    if (hist.length < 2) return false;
+    const now = performance.now();
+    const recent = hist.filter((p) => now - p.t <= 125);
+    if (recent.length < 2) return false;
+
+    const first = recent[0];
+    const last = recent[recent.length - 1];
+    const dx = last.x - first.x;
+    const FLICK_MIN_DX = 0.085; // required horizontal swipe travel in normalized sky units
+
+    // Must swipe strictly in the required direction (left = negative dx, right = positive dx)
+    const dirOk = dir === 'left' ? dx <= -FLICK_MIN_DX : dx >= FLICK_MIN_DX;
+    if (!dirOk) return false;
+
+    // Cursor or its swipe segment must intersect the flick's horizontal zone
+    const minX = Math.min(first.x, last.x);
+    const maxX = Math.max(first.x, last.x);
+    const zoneMin = targetX - halfWidth - 0.24;
+    const zoneMax = targetX + halfWidth + 0.24;
+    return maxX >= zoneMin && minX <= zoneMax;
   }
 
   setPreview(exId, mirror, playMode = 'keyboard') {
@@ -642,7 +675,7 @@ export class GameEngine {
     const auto = Boolean(this.cfg?.autoPlay);
     const catchMargin = 0.17;
 
-    // Autoplay: smoothly glide cursor along active sky hold or toward next sky note
+    // Autoplay: smoothly glide cursor along active sky hold, and visibly whip left/right on skyFlick!
     if (auto) {
       let targetX = null;
       for (const sn of this.chart.skyNotes) {
@@ -651,13 +684,20 @@ export class GameEngine {
           targetX = sampleSkyHoldX(sn, Math.max(sn.time, Math.min(sn.endTime, judgeTime)));
           break;
         }
+        if (sn.kind === 'skyFlick' && judgeTime >= sn.time - 110 && judgeTime <= sn.time + 30) {
+          const sign = sn.dir === 'left' ? -1 : 1;
+          const p = Math.max(0, Math.min(1, (judgeTime - (sn.time - 110)) / 120));
+          targetX = Math.max(-0.96, Math.min(0.96, sn.x + sign * (-0.22 + 0.48 * p)));
+          break;
+        }
         if (sn.time >= judgeTime - 40 && sn.time <= judgeTime + 550) {
-          targetX = sn.x;
+          const preSign = sn.kind === 'skyFlick' ? (sn.dir === 'left' ? 1 : -1) * 0.18 : 0;
+          targetX = Math.max(-0.95, Math.min(0.95, sn.x + preSign));
           break;
         }
       }
       if (targetX !== null) {
-        const blend = 1 - Math.exp(-dtSec * 22);
+        const blend = 1 - Math.exp(-dtSec * 26);
         this.skyCursorX += (targetX - this.skyCursorX) * blend;
       }
     }
@@ -669,10 +709,16 @@ export class GameEngine {
 
       if (sn.kind === 'skyFlick') {
         const err = judgeTime - sn.time;
-        const inZone = auto || Math.abs(this.skyCursorX - sn.x) <= (sn.halfWidth || 0.32) + catchMargin;
-        if (!sn.headJudged && err >= -45 && err <= maxWin && inZone) {
+        // Authentic In Falsus Sky Flick: MUST actively swipe left/right in the note's direction!
+        // Parking the mouse stationary on the note will NOT trigger it.
+        const swiped = auto
+          ? err >= -10
+          : this._checkSkyFlickSwipe(sn.dir, sn.x, sn.halfWidth || 0.32);
+        if (!sn.headJudged && err >= -75 && err <= maxWin && swiped) {
           sn.headJudged = true;
           sn.state = 'done';
+          // Reset swipe buffer anchor to current position so one flick doesn't double-trigger a later flick
+          this.skyMoveHistory = [{ t: performance.now(), x: this.skyCursorX }];
           const winIdx = Math.abs(err) <= 55 ? 0 : Math.min(1, this.cfg.windows.length - 1);
           this.resolvedCount++;
           this.typeStats.sky.total++;
@@ -683,12 +729,12 @@ export class GameEngine {
           this.scoreAcc += winIdx === 0 ? 1.0 : 0.85;
           this.audio.playSkyFlickSound(sn.dir, this.cfg);
           this.stage.triggerSkyFlash(1.0);
-          this.stage.spawnSkyBurst(sn.x, sn.halfWidth, '#e5a4ff', this.cfg);
+          this.stage.spawnSkyBurst(sn.x, sn.halfWidth, sn.dir === 'left' ? '#78f0ff' : '#ff8ed4', this.cfg);
           this._applyEndlessHp(false, false, winIdx);
           this.cb.onHitPopup({
             isSky: true,
             skyX: sn.x,
-            label: this.cfg.windows[winIdx].name,
+            label: `${sn.dir === 'left' ? '← ' : ''}${this.cfg.windows[winIdx].name}${sn.dir === 'right' ? ' →' : ''}`,
             color: this.judgementColors[winIdx % this.judgementColors.length],
             errMs: null,
             isWide: false

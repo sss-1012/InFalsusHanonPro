@@ -572,12 +572,19 @@ function createSkyFlickTexture(dir) {
   c.width = 256;
   c.height = 128;
   const g = c.getContext('2d');
+  const isLeft = dir === 'left';
 
-  // Luminous violet-magenta translucent crystal slider body
-  const bg = g.createLinearGradient(0, 0, 0, 128);
-  bg.addColorStop(0, 'rgba(138, 72, 245, 0.88)');
-  bg.addColorStop(0.5, 'rgba(218, 122, 255, 0.96)');
-  bg.addColorStop(1, 'rgba(255, 214, 255, 0.98)');
+  // Distinct left (cyan-violet) vs right (rose-magenta) directional flick bar
+  const bg = g.createLinearGradient(0, 0, 256, 0);
+  if (isLeft) {
+    bg.addColorStop(0, 'rgba(92, 236, 255, 0.98)');
+    bg.addColorStop(0.45, 'rgba(138, 128, 255, 0.96)');
+    bg.addColorStop(1, 'rgba(116, 70, 232, 0.88)');
+  } else {
+    bg.addColorStop(0, 'rgba(176, 62, 168, 0.88)');
+    bg.addColorStop(0.55, 'rgba(244, 108, 190, 0.96)');
+    bg.addColorStop(1, 'rgba(255, 198, 232, 0.98)');
+  }
   g.fillStyle = bg;
   g.fillRect(0, 0, 256, 128);
 
@@ -588,18 +595,18 @@ function createSkyFlickTexture(dir) {
   g.fillRect(0, 0, 10, 128);
   g.fillRect(246, 0, 10, 128);
 
-  // Subtle directional chevron arrows in the center
-  g.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-  g.lineWidth = 7;
+  // Bold high-contrast directional swipe chevrons (<<< left / >>> right)
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 10;
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  const sign = dir === 'left' ? -1 : 1;
-  for (const offset of [-34, 0, 34]) {
+  const sign = isLeft ? -1 : 1;
+  for (const offset of [-52, 0, 52]) {
     const cx = 128 + offset;
     g.beginPath();
-    g.moveTo(cx - sign * 14, 34);
-    g.lineTo(cx + sign * 10, 64);
-    g.lineTo(cx - sign * 14, 94);
+    g.moveTo(cx - sign * 18, 28);
+    g.lineTo(cx + sign * 14, 64);
+    g.lineTo(cx - sign * 18, 100);
     g.stroke();
   }
 
