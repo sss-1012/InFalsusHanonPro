@@ -19,7 +19,7 @@ import {
   buildChart
 } from './patterns.js';
 import { AudioEngine } from './audio.js';
-import { StageRenderer } from './stage.js';
+import { CENTER_HALF_W, StageRenderer, WING_GAP } from './stage.js';
 import { GameEngine } from './engine.js';
 import { FINGERS } from './fingering.js';
 import {
@@ -93,13 +93,14 @@ function updateLaneLabels() {
       el.className = i === 0 ? 'wing-left' : 'wing-right';
       const rad = stage.getWingRad(cfg);
       const dir = i === 0 ? -1 : 1;
+      const wingInnerX = CENTER_HALF_W + WING_GAP;
       const pA = new THREE.Vector3(
-        dir * (2.04 + 0.25 * Math.cos(rad)),
+        dir * (wingInnerX + 0.25 * Math.cos(rad)),
         0.25 * Math.sin(rad) + 0.06,
         labelZ
       ).project(stage.camera);
       const pB = new THREE.Vector3(
-        dir * (2.04 + 1.25 * Math.cos(rad)),
+        dir * (wingInnerX + 1.25 * Math.cos(rad)),
         1.25 * Math.sin(rad) + 0.06,
         labelZ
       ).project(stage.camera);

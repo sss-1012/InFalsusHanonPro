@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 
+export const CENTER_LANE_WIDTH = 1.14;
+export const CENTER_HALF_W = CENTER_LANE_WIDTH * 2;
 const WING_WIDTH = 1.44;
-const WING_GAP = 0.035;
+export const WING_GAP = 0.035;
 const DECK_PAST_LINE = 6.5;
 
 /**
@@ -676,7 +678,7 @@ export class StageRenderer {
     if (laneStart === 0 && laneEnd === 0) {
       const mid = WING_WIDTH * 0.5;
       return {
-        x: -2 - WING_GAP - mid * Math.cos(rad),
+        x: -CENTER_HALF_W - WING_GAP - mid * Math.cos(rad),
         y: mid * Math.sin(rad),
         rotZ: -rad,
         width: WING_WIDTH
@@ -685,14 +687,14 @@ export class StageRenderer {
     if (laneStart === 5 && laneEnd === 5) {
       const mid = WING_WIDTH * 0.5;
       return {
-        x: 2 + WING_GAP + mid * Math.cos(rad),
+        x: CENTER_HALF_W + WING_GAP + mid * Math.cos(rad),
         y: mid * Math.sin(rad),
         rotZ: rad,
         width: WING_WIDTH
       };
     }
-    const x0 = laneStart - 3;
-    const x1 = laneEnd - 2;
+    const x0 = (laneStart - 3) * CENTER_LANE_WIDTH;
+    const x1 = (laneEnd - 2) * CENTER_LANE_WIDTH;
     return {
       x: (x0 + x1) * 0.5,
       y: 0,
@@ -752,7 +754,7 @@ export class StageRenderer {
 
     // Dark under-deck backing
     const backPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.15, nearZ - farZ),
+      new THREE.PlaneGeometry(CENTER_HALF_W * 2 + 0.15, nearZ - farZ),
       new THREE.MeshBasicMaterial({ color: '#070b11', side: THREE.DoubleSide })
     );
     backPlane.rotation.x = -Math.PI / 2;
@@ -850,7 +852,7 @@ export class StageRenderer {
     // Subtle horizontal distance measure bars across center 4 lanes
     for (let z = farZ + 4; z < lineZ - 2; z += 6) {
       const line = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.96, 0.035),
+        new THREE.PlaneGeometry(CENTER_HALF_W * 2 - 0.04, 0.035),
         new THREE.MeshBasicMaterial({
           color: '#7cd8e0',
           transparent: true,
@@ -923,36 +925,88 @@ export class StageRenderer {
 
       this.decorGroup.add(portalGroup);
 
-      // Flanking perspective glowing triangle arrays
+      // Flanking perspective glowing triangle & mote arrays (flowing slowly toward player)
       const triGeo = new THREE.RingGeometry(0.18, 0.24, 3);
-      const wingOuterX = 2 + WING_GAP + WING_WIDTH * Math.cos(rad);
+      const moteGeo = new THREE.CircleGeometry(0.085, 4);
+      const wingOuterX = CENTER_HALF_W + WING_GAP + WING_WIDTH * Math.cos(rad);
       const wingOuterY = WING_WIDTH * Math.sin(rad);
+      const zMin = farZ + 2;
+      const zMax = lineZ + 3.2;
+      const zSpan = Math.max(12, zMax - zMin);
 
       for (const dir of [-1, 1]) {
         const primaryCol = dir < 0 ? '#9c8aff' : '#f788ab';
         const secondaryCol = dir < 0 ? '#57dce6' : '#ffb89c';
         for (let row = 0; row < 2; row++) {
-          for (let idx = 0; idx < 20; idx++) {
-            const zPos = lineZ - 2.5 - idx * 4.4;
-            if (zPos < farZ + 2) break;
-            const xSpread = wingOuterX + 0.95 + row * 1.15 + idx * 0.06;
-            const yPos = wingOuterY + 0.45 + row * 0.95 + (idx % 2) * 0.22;
+          const count = 18;
+          for (let idx = 0; idx < count; idx++) {
+            const frac = idx / count;
+            const zPos = zMin + frac * zSpan;
+            const xBase = wingOuterX + 0.92 + row * 1.15;
+            const yBase = wingOuterY + 0.45 + row * 0.95 + (idx % 2) * 0.22;
 
             const mat = new THREE.MeshBasicMaterial({
               color: (idx + row) % 3 === 0 ? secondaryCol : primaryCol,
               transparent: true,
-              opacity: Math.max(0.14, 0.62 - idx * 0.022),
+              opacity: 0.48,
               side: THREE.DoubleSide,
               blending: THREE.AdditiveBlending,
               depthWrite: false
             });
             const tri = new THREE.Mesh(triGeo, mat);
-            tri.position.set(dir * xSpread, yPos, zPos);
+            const distFromNear = Math.max(0, zMax - zPos);
+            tri.position.set(dir * (xBase + distFromNear * 0.015), yBase, zPos);
             tri.rotation.z = (idx % 2 === 0 ? 0 : Math.PI) + (dir < 0 ? 0.15 : -0.15);
             tri.rotation.y = dir * -0.45;
             this.decorGroup.add(tri);
-            this.sideTriangles.push({ mesh: tri, baseOpacity: mat.opacity, phase: idx * 0.35 + row });
+            this.sideTriangles.push({
+              mesh: tri,
+              dir,
+              xBase,
+              yBase,
+              z: zPos,
+              zMin,
+              zMax,
+              flowSpeed: 3.4 + row * 0.95,
+              baseOpacity: 0.56 - row * 0.08,
+              phase: idx * 0.42 + row * 1.7,
+              rotSpeed: (idx % 2 === 0 ? 1 : -1) * 0.18
+            });
           }
+        }
+
+        // Subtle outer floating crystal motes drifting gently toward player
+        const moteCount = 12;
+        for (let idx = 0; idx < moteCount; idx++) {
+          const frac = (idx + 0.5) / moteCount;
+          const zPos = zMin + frac * zSpan;
+          const xBase = wingOuterX + 0.55 + (idx % 3) * 0.85;
+          const yBase = wingOuterY + 0.25 + ((idx * 37) % 10) * 0.24;
+          const mat = new THREE.MeshBasicMaterial({
+            color: idx % 2 === 0 ? secondaryCol : primaryCol,
+            transparent: true,
+            opacity: 0.42,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          });
+          const mote = new THREE.Mesh(moteGeo, mat);
+          mote.position.set(dir * xBase, yBase, zPos);
+          mote.rotation.y = dir * -0.35;
+          this.decorGroup.add(mote);
+          this.sideTriangles.push({
+            mesh: mote,
+            dir,
+            xBase,
+            yBase,
+            z: zPos,
+            zMin,
+            zMax,
+            flowSpeed: 4.6 + (idx % 3) * 0.7,
+            baseOpacity: 0.46,
+            phase: idx * 0.75 + 0.9,
+            rotSpeed: (idx % 2 === 0 ? 1 : -1) * 0.45
+          });
         }
       }
     }
@@ -983,15 +1037,15 @@ export class StageRenderer {
     let dist = (isWideSetup ? 13.6 : 11.4) + Math.max(0, cfg.slope - 14) * 0.34;
 
     const rad = this.getWingRad(cfg);
-    const outerX = 2 + WING_GAP + WING_WIDTH * Math.cos(rad);
+    const outerX = CENTER_HALF_W + WING_GAP + WING_WIDTH * Math.cos(rad);
     const outerY = WING_WIDTH * Math.sin(rad);
     const fitX = isWideSetup ? outerX * 0.95 : outerX * 0.87;
     const fitY = outerY * (isWideSetup ? 0.95 : 0.87);
     const checkPoints = [
       [-fitX, fitY, lineZ],
       [fitX, fitY, lineZ],
-      [-2, 0, lineZ + 0.45],
-      [2, 0, lineZ + 0.45],
+      [-CENTER_HALF_W, 0, lineZ + 0.45],
+      [CENTER_HALF_W, 0, lineZ + 0.45],
       [-outerX * 0.55, outerY * 0.55, farZ],
       [outerX * 0.55, outerY * 0.55, farZ]
     ];
@@ -1038,7 +1092,7 @@ export class StageRenderer {
     const tr = this.getSpanTransform(note.laneStart, note.laneEnd, cfg);
 
     // Authentic In Falsus note proportions: ~95% lane width, ~0.72 sleek depth, crisp crystal bevel
-    const w = note.isWide ? tr.width - 0.06 : note.isSide ? tr.width * 0.92 : 0.93;
+    const w = note.isWide ? tr.width - 0.06 : note.isSide ? tr.width * 0.92 : tr.width * 0.93;
     const h = note.isWide ? 0.105 : 0.088;
     const d = note.isWide ? 0.78 : note.isSide ? 0.74 : 0.70;
 
@@ -1211,7 +1265,27 @@ export class StageRenderer {
       this.portalRing.material.opacity = 0.42 + 0.14 * Math.sin(nowSec * (cfg.bpm / 60) * Math.PI);
     }
     for (const item of this.sideTriangles) {
-      item.mesh.material.opacity = item.baseOpacity * (0.78 + 0.22 * Math.sin(nowSec * 2.2 + item.phase));
+      // Gently flow particles toward the player (+Z) and wrap seamlessly at far horizon
+      item.z += item.flowSpeed * dtSec;
+      const span = Math.max(1, item.zMax - item.zMin);
+      if (item.z > item.zMax) {
+        item.z = item.zMin + ((item.z - item.zMax) % span);
+      }
+      const prog = (item.z - item.zMin) / span; // 0 = far horizon, 1 = near player
+      const distFromNear = Math.max(0, item.zMax - item.z);
+      const bob = Math.sin(nowSec * 1.45 + item.phase) * 0.14;
+      item.mesh.position.set(
+        item.dir * (item.xBase + distFromNear * 0.015),
+        item.yBase + bob,
+        item.z
+      );
+      item.mesh.rotation.z += item.rotSpeed * dtSec;
+      // Smooth fade-in at far end & fade-out right before camera
+      const fadeIn = Math.min(1, prog / 0.16);
+      const fadeOut = Math.min(1, (1 - prog) / 0.12);
+      const depthGain = 0.32 + 0.68 * prog;
+      const pulse = 0.80 + 0.20 * Math.sin(nowSec * 2.2 + item.phase);
+      item.mesh.material.opacity = item.baseOpacity * depthGain * fadeIn * fadeOut * pulse;
     }
 
     // 3. Hit bursts
