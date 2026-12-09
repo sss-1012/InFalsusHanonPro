@@ -570,42 +570,54 @@ function createGlowBeamTexture(rgbaTop, rgbaBot) {
 function createSkyFlickTexture(dir) {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 160;
+  c.height = 176;
   const g = c.getContext('2d');
   const isLeft = dir === 'left';
 
-  // Sleek translucent crystal body with strong directional gradient
+  // Deep jewel-toned body so pure-white directional arrows have maximum contrast even at high speed
   const bg = g.createLinearGradient(0, 0, 512, 0);
   if (isLeft) {
-    bg.addColorStop(0, 'rgba(72, 238, 255, 0.96)');
-    bg.addColorStop(0.5, 'rgba(130, 134, 255, 0.92)');
-    bg.addColorStop(1, 'rgba(116, 72, 235, 0.82)');
+    bg.addColorStop(0, 'rgba(0, 178, 224, 0.96)');
+    bg.addColorStop(0.45, 'rgba(18, 92, 188, 0.94)');
+    bg.addColorStop(1, 'rgba(34, 44, 132, 0.88)');
   } else {
-    bg.addColorStop(0, 'rgba(176, 60, 168, 0.82)');
-    bg.addColorStop(0.5, 'rgba(244, 108, 194, 0.92)');
-    bg.addColorStop(1, 'rgba(255, 198, 236, 0.96)');
+    bg.addColorStop(0, 'rgba(116, 22, 108, 0.88)');
+    bg.addColorStop(0.55, 'rgba(196, 36, 134, 0.94)');
+    bg.addColorStop(1, 'rgba(255, 76, 168, 0.96)');
   }
   g.fillStyle = bg;
-  g.fillRect(4, 4, 504, 152);
+  g.fillRect(6, 6, 500, 164);
 
-  // Crisp glowing frame border
-  g.strokeStyle = '#ffffff';
-  g.lineWidth = 8;
-  g.strokeRect(4, 4, 504, 152);
+  // Subtle dark inner band behind the arrows to boost figure-ground separation
+  g.fillStyle = 'rgba(6, 10, 22, 0.34)';
+  g.fillRect(18, 24, 476, 128);
 
-  // Bold, razor-sharp directional chevrons (<<< left / >>> right)
-  g.strokeStyle = '#ffffff';
-  g.lineWidth = 14;
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
+  // Crisp glowing outer frame border
+  g.strokeStyle = isLeft ? '#9ef8ff' : '#ffb8ea';
+  g.lineWidth = 10;
+  g.strokeRect(5, 5, 502, 166);
+
+  // Bold solid filled directional chevrons with dark outline + pure white core (<<< left / >>> right)
   const sign = isLeft ? -1 : 1;
-  for (const offset of [-115, 0, 115]) {
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  for (const offset of [-130, 0, 130]) {
     const cx = 256 + offset;
     g.beginPath();
-    g.moveTo(cx - sign * 30, 34);
-    g.lineTo(cx + sign * 24, 80);
-    g.lineTo(cx - sign * 30, 126);
+    g.moveTo(cx + sign * 42, 88);
+    g.lineTo(cx - sign * 24, 30);
+    g.lineTo(cx - sign * 48, 30);
+    g.lineTo(cx + sign * 14, 88);
+    g.lineTo(cx - sign * 48, 146);
+    g.lineTo(cx - sign * 24, 146);
+    g.closePath();
+
+    g.strokeStyle = 'rgba(4, 8, 20, 0.92)';
+    g.lineWidth = 12;
     g.stroke();
+
+    g.fillStyle = '#ffffff';
+    g.fill();
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -1519,31 +1531,49 @@ export class StageRenderer {
     }
 
     // Sky Flick / Directional Swipe Note:
-    // Upright slightly-tilted crystal plate facing camera so <<< / >>> chevrons are 100% crisp,
-    // paired with a thin glowing horizontal timing bar on the exact sky plane!
-    const mat = sn.dir === 'left' ? this.matSkyFlick.left : this.matSkyFlick.right;
-    const w = Math.max(0.85, (sn.halfWidth || 0.32) * 2 * SKY_HALF_W);
+    // Upright high-contrast crystal plate facing camera so <<< / >>> chevrons are unmistakable,
+    // plus a protruding directional 3D arrowhead tip on the swipe side and a timing bar on the sky plane!
+    const isLeft = sn.dir === 'left';
+    const mat = isLeft ? this.matSkyFlick.left : this.matSkyFlick.right;
+    const w = Math.max(0.96, (sn.halfWidth || 0.32) * 2 * SKY_HALF_W);
 
     const holder = new THREE.Group();
     const face = new THREE.Mesh(this.geoUnitPlane, mat);
-    face.scale.set(w, 0.34, 1);
-    face.position.y = 0.17;
-    face.rotation.x = -0.22; // tilted slightly back toward camera for razor-sharp readability
+    face.scale.set(w, 0.44, 1);
+    face.position.y = 0.22;
+    face.rotation.x = -0.20; // tilted slightly back toward camera for razor-sharp readability
     holder.add(face);
 
+    // Protruding 3D directional arrowhead wing on the swipe side (instant peripheral left/right cue)
+    const sign = isLeft ? -1 : 1;
+    const tipShape = new THREE.Shape();
+    tipShape.moveTo(0, 0.22);
+    tipShape.lineTo(sign * 0.34, 0);
+    tipShape.lineTo(0, -0.22);
+    tipShape.closePath();
+    const tipGeo = new THREE.ShapeGeometry(tipShape);
+    const tipMat = new THREE.MeshBasicMaterial({
+      color: isLeft ? '#7ef8ff' : '#ff8be0',
+      side: THREE.DoubleSide
+    });
+    const tip = new THREE.Mesh(tipGeo, tipMat);
+    tip.position.set(sign * (w * 0.5 + 0.02), 0.22, 0.01);
+    tip.rotation.x = -0.20;
+    holder.add(tip);
+
     const baseMat = new THREE.MeshBasicMaterial({
-      color: sn.dir === 'left' ? '#7ef4ff' : '#ff9ee0',
+      color: isLeft ? '#7ef8ff' : '#ff8be0',
       transparent: true,
-      opacity: 0.92
+      opacity: 0.94
     });
     const baseBar = new THREE.Mesh(this.geoUnitBox, baseMat);
-    baseBar.scale.set(w, 0.045, 0.16);
-    baseBar.position.y = 0.02;
+    baseBar.scale.set(w, 0.05, 0.18);
+    baseBar.position.y = 0.025;
     holder.add(baseBar);
 
     group.add(holder);
     this.notesGroup.add(group);
-    return { kind: 'skyFlick', group, bar: holder, capMat: baseMat };
+    return { kind: 'skyFlick', group, bar: holder, capMat: baseMat, tipGeo, tipMat };
   }
 
   removeSkyNoteMesh(key) {
@@ -1551,11 +1581,13 @@ export class StageRenderer {
     if (!entry) return;
     this.notesGroup.remove(entry.group);
     if (entry.geo) entry.geo.dispose();
+    if (entry.tipGeo) entry.tipGeo.dispose();
     if (entry.mat) {
       if (entry.mat.map) entry.mat.map.dispose();
       entry.mat.dispose();
     }
     if (entry.capMat) entry.capMat.dispose();
+    if (entry.tipMat) entry.tipMat.dispose();
     this.skyNoteMeshes.delete(key);
   }
 

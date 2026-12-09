@@ -215,7 +215,17 @@ function generatePhraseSkyNotes({ ex, direction, repeatIdx, cycleCount, phraseSt
         chart.totalJudgements += 1 + ticks.length;
       } else {
         const prev = out.at(-1);
-        const dir = prev ? (xStart >= (prev.nodes?.at(-1)?.x ?? prev.x) ? 'right' : 'left') : (xStart >= 0 ? 'right' : 'left');
+        const prevX = prev ? (prev.nodes?.at(-1)?.x ?? prev.x) : null;
+        let dir;
+        if (Math.abs(xEnd - xStart) > 0.04) {
+          dir = xEnd > xStart ? 'right' : 'left';
+        } else if (prevX !== null && Math.abs(xStart - prevX) > 0.06) {
+          dir = xStart > prevX ? 'right' : 'left';
+        } else if (prev && prev.kind === 'skyFlick') {
+          dir = prev.dir === 'right' ? 'left' : 'right';
+        } else {
+          dir = xStart >= 0 ? 'right' : 'left';
+        }
         out.push({
           uid: chart.nextUid++,
           kind: 'skyFlick',
