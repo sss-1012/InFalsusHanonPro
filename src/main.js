@@ -124,6 +124,23 @@ window.addEventListener('resize', () => {
 const BETA_API_BASE = 'https://infalsus-beta-invite-api.shufangt7693.workers.dev';
 const BETA_AUTH_KEY = 'in-falsus-beta-auth-v2';
 const BETA_UID_KEY = 'in-falsus-beta-uid-v1';
+const sentSessionEvents = new Set();
+
+function trackBetaEvent(eventPath, title, oncePerSession = false) {
+  if (oncePerSession && sentSessionEvents.has(eventPath)) return;
+  try {
+    if (typeof window.goatcounter?.count === 'function') {
+      window.goatcounter.count({
+        path: eventPath,
+        title: title || eventPath,
+        event: true,
+      });
+      if (oncePerSession) sentSessionEvents.add(eventPath);
+    }
+  } catch {
+    // ignore analytics errors
+  }
+}
 
 function getOrCreateBetaUserId() {
   try {
@@ -1232,6 +1249,9 @@ async function startSession() {
   initHandHud();
   document.body.classList.add('playing');
   updateLaneLabels();
+  if (cfg.playMode === 'full' && isBetaUnlocked()) {
+    trackBetaEvent('beta/unlocked-play', 'BETA 完整模式开局练习');
+  }
 }
 
 $('#start').onclick = startSession;
@@ -1546,11 +1566,17 @@ function initModeAndBetaGate() {
   $('#mode-keyboard').onclick = () => applyPlayMode('keyboard');
   $('#mode-full').onclick = () => {
     if (isBetaUnlocked()) {
+      trackBetaEvent('beta/unlocked-visit', 'BETA 已解锁用户进入完整模式', true);
       applyPlayMode('full');
     } else {
+      trackBetaEvent('beta/click-mode-locked', '点击完整模式 BETA（未解锁弹窗）');
       openBetaModal();
     }
   };
+
+  $('#beta-bili-link')?.addEventListener('click', () => {
+    trackBetaEvent('beta/click-bili-dm', '点击关注作者 B 站私信领码');
+  });
 
   $('#beta-cancel').onclick = () => {
     if (betaModal) betaModal.hidden = true;
@@ -1592,6 +1618,7 @@ function initModeAndBetaGate() {
         myInviteKey: data.newInviteKey,
         unlockedAt: Date.now(),
       });
+      trackBetaEvent('beta/redeem-success', 'BETA 邀请码兑换成功解锁');
 
       newKeyCode.textContent = data.newInviteKey || '';
       redeemPanel.hidden = true;
@@ -1634,16 +1661,22 @@ function initModeAndBetaGate() {
 
   $('#beta-enter-full').onclick = () => {
     if (betaModal) betaModal.hidden = true;
+    trackBetaEvent('beta/unlocked-visit', 'BETA 已解锁用户进入完整模式', true);
     applyPlayMode('full');
   };
 
   // Auto-open modal with pre-filled key if visitor arrived via ?invite=BETA-...
   const urlInvite = new URLSearchParams(window.location.search).get('invite');
   if (urlInvite && !isBetaUnlocked()) {
+    trackBetaEvent('beta/arrive-invite-link', '通过好友邀请链接打开页面', true);
     openBetaModal(urlInvite);
   }
 
   syncModeUi();
+  if (isBetaUnlocked() && cfg.playMode === 'full') {
+    // Wait briefly for async GoatCounter script to finish loading before recording unlocked visit
+    setTimeout(() => trackBetaEvent('beta/unlocked-visit', 'BETA 已解锁用户进入完整模式', true), 1500);
+  }
   verifySavedBetaTokenInBackground();
 }
 
