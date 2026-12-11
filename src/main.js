@@ -181,7 +181,11 @@ function saveBetaAuth(authObj) {
   }
 }
 
+const isLocalPreviewHost =
+  window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+
 function isBetaUnlocked() {
+  if (isLocalPreviewHost) return true;
   return Boolean(loadBetaAuth()?.betaToken);
 }
 

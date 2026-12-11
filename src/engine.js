@@ -743,7 +743,7 @@ export class GameEngine {
           this.scoreAcc += this._judgementWeight(winIdx);
           this.audio.playSkyFlickSound(sn.dir, this.cfg);
           this.stage.triggerSkyFlash(1.0);
-          this.stage.spawnSkyBurst(sn.x, sn.halfWidth, sn.dir === 'left' ? '#78f0ff' : '#ff8ed4', this.cfg);
+          this.stage.spawnSkyBurst(sn.x, sn.halfWidth, sn.dir === 'left' ? '#ffe866' : '#6bffcc', this.cfg);
           this._applyEndlessHp(false, false, winIdx);
           this.cb.onHitPopup({
             isSky: true,

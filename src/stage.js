@@ -572,88 +572,130 @@ function createGlowBeamTexture(rgbaTop, rgbaBot) {
  * Low-profile, tapered luminous comet fin with transparent upper-rear area so dense
  * sky flicks NEVER block ground notes behind them, paired with crisp directional chevrons.
  */
+/**
+ * Authentic In Falsus Sky Flick texture (1:1 matched to real gameplay screenshot + FlickNote-Base / FlickNoteR-Base):
+ * Lies FLAT on the horizontal sky plane (XZ), extending backward (-Z) on the swipe side with a dramatic
+ * concave swept blade silhouette — ZERO vertical wall, so dense flicks NEVER block ground notes!
+ *   - Left Flick  : Vibrant Luminous Gold (#ffbc0a -> #ffe240 -> #fff9be rim)
+ *   - Right Flick : Vibrant Luminous Emerald-Mint (#10c478 -> #3cf0a2 -> #c8ffea rim)
+ */
 function createSkyFlickTexture(dir) {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 144;
+  c.height = 256;
   const g = c.getContext('2d');
   const isLeft = dir === 'left';
 
-  g.clearRect(0, 0, 512, 144);
+  g.clearRect(0, 0, 512, 256);
 
-  // Balanced aerodynamic comet fin: bold and unmistakable from far away,
-  // gently tapered toward the tail so dense streams stay readable without forming a solid wall.
+  // UV layout on horizontal XZ plane (rotation.x = -PI/2):
+  //   y = 256 is FRONT leading edge (toward player, exact timing z = 0)
+  //   y = 0   is REAR tip (extending backward into -Z along the track)
+  //   x = 0   is LEFT edge, x = 512 is RIGHT edge
   g.save();
   g.beginPath();
   if (isLeft) {
-    g.moveTo(0, 144);
-    g.lineTo(0, 8);
-    g.quadraticCurveTo(220, 26, 512, 76);
-    g.lineTo(512, 144);
+    // Sleek, elongated swept gold blade: slender pointed rear tip sweeping smoothly into a crisp concave arc
+    g.moveTo(4, 252);
+    g.lineTo(14, 6);
+    g.lineTo(58, 6);
+    g.bezierCurveTo(78, 134, 185, 206, 508, 228);
+    g.lineTo(508, 252);
   } else {
-    g.moveTo(512, 144);
-    g.lineTo(512, 8);
-    g.quadraticCurveTo(292, 26, 0, 76);
-    g.lineTo(0, 144);
+    g.moveTo(508, 252);
+    g.lineTo(498, 6);
+    g.lineTo(454, 6);
+    g.bezierCurveTo(434, 134, 327, 206, 4, 228);
+    g.lineTo(4, 252);
   }
   g.closePath();
 
-  const bg = g.createLinearGradient(isLeft ? 0 : 512, 0, isLeft ? 512 : 0, 0);
+  // Rich luminous body gradient matching the real game's vibrant gold / emerald glow
+  const grad = g.createLinearGradient(isLeft ? 0 : 512, 256, isLeft ? 512 : 0, 0);
   if (isLeft) {
-    bg.addColorStop(0, 'rgba(0, 212, 255, 0.96)');
-    bg.addColorStop(0.55, 'rgba(28, 128, 224, 0.86)');
-    bg.addColorStop(1, 'rgba(46, 72, 178, 0.46)');
+    grad.addColorStop(0, 'rgba(255, 218, 52, 0.96)');
+    grad.addColorStop(0.42, 'rgba(255, 196, 16, 0.94)');
+    grad.addColorStop(0.78, 'rgba(246, 174, 8, 0.88)');
+    grad.addColorStop(1, 'rgba(255, 224, 72, 0.92)');
   } else {
-    bg.addColorStop(0, 'rgba(255, 76, 178, 0.96)');
-    bg.addColorStop(0.55, 'rgba(216, 48, 152, 0.86)');
-    bg.addColorStop(1, 'rgba(138, 32, 134, 0.46)');
+    grad.addColorStop(0, 'rgba(92, 255, 198, 0.96)');
+    grad.addColorStop(0.42, 'rgba(36, 224, 152, 0.94)');
+    grad.addColorStop(0.78, 'rgba(18, 184, 122, 0.88)');
+    grad.addColorStop(1, 'rgba(118, 255, 212, 0.92)');
   }
-  g.fillStyle = bg;
+  g.fillStyle = grad;
   g.fill();
 
-  // Crisp glowing top & leading edge outline
-  g.strokeStyle = isLeft ? 'rgba(195, 253, 255, 0.96)' : 'rgba(255, 206, 238, 0.96)';
-  g.lineWidth = 6;
+  // Soft radiant bloom near the front-leading corner (exact match to in-game screenshot!)
+  const bx = isLeft ? 74 : 438;
+  const bloom = g.createRadialGradient(bx, 205, 8, bx, 205, 135);
+  bloom.addColorStop(0, isLeft ? 'rgba(255, 252, 220, 0.88)' : 'rgba(228, 255, 245, 0.88)');
+  bloom.addColorStop(0.5, isLeft ? 'rgba(255, 234, 124, 0.35)' : 'rgba(136, 255, 214, 0.35)');
+  bloom.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  g.fillStyle = bloom;
+  g.fill();
+
+  // Crisp glowing pale-gold / icy-mint rim along the entire blade contour
+  g.strokeStyle = isLeft ? 'rgba(255, 248, 176, 0.96)' : 'rgba(196, 255, 236, 0.96)';
+  g.lineWidth = 7;
+  g.lineJoin = 'round';
   g.stroke();
   g.restore();
 
-  // Bright luminous bottom core bar (FlickNote-Core)
-  const core = g.createLinearGradient(isLeft ? 0 : 512, 0, isLeft ? 512 : 0, 0);
-  core.addColorStop(0, '#ffffff');
-  core.addColorStop(0.7, isLeft ? 'rgba(156, 248, 255, 0.95)' : 'rgba(255, 182, 230, 0.95)');
-  core.addColorStop(1, isLeft ? 'rgba(104, 220, 255, 0.72)' : 'rgba(255, 132, 208, 0.72)');
-  g.fillStyle = core;
-  g.fillRect(0, 126, 512, 18);
-
-  // Three bold, dark-outlined pure-white directional chevrons along the fin
-  const sign = isLeft ? -1 : 1;
-  const xs = isLeft ? [86, 198, 310] : [426, 314, 202];
-  g.lineJoin = 'round';
-  g.lineCap = 'round';
-  for (let i = 0; i < xs.length; i++) {
-    const cx = xs[i];
-    const topY = 30 + i * 14;
-    const botY = 124;
-    const midY = (topY + botY) * 0.5;
-    const dx = 32 - i * 3;
-    g.beginPath();
-    g.moveTo(cx + sign * dx, midY);
-    g.lineTo(cx - sign * (dx * 0.55), topY);
-    g.lineTo(cx - sign * (dx * 1.15), topY);
-    g.lineTo(cx + sign * (dx * 0.28), midY);
-    g.lineTo(cx - sign * (dx * 1.15), botY);
-    g.lineTo(cx - sign * (dx * 0.55), botY);
-    g.closePath();
-
-    g.strokeStyle = 'rgba(4, 10, 24, 0.90)';
-    g.lineWidth = 9;
-    g.stroke();
-    g.fillStyle = '#ffffff';
-    g.fill();
-  }
+  // Razor-bright pure-white core highlight along the exact front timing edge (y = 240..254)
+  const frontCore = g.createLinearGradient(isLeft ? 0 : 512, 0, isLeft ? 512 : 0, 0);
+  frontCore.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+  frontCore.addColorStop(0.55, isLeft ? 'rgba(255, 244, 152, 0.92)' : 'rgba(170, 255, 228, 0.92)');
+  frontCore.addColorStop(1, isLeft ? 'rgba(255, 200, 38, 0.55)' : 'rgba(42, 216, 148, 0.55)');
+  g.fillStyle = frontCore;
+  g.fillRect(6, 238, 500, 14);
 
   const tex = new THREE.CanvasTexture(c);
   tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Authentic In Falsus 3D faceted FlickNoteCap texture (inspired by L_FlickNoteCapR.png):
+ * Swallowtail arrow cap with bright pure-white glowing center spine and crisp bevel edges.
+ */
+function createSkyFlickCapTexture(dir) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  const isLeft = dir === 'left';
+
+  const grad = g.createLinearGradient(0, 0, 256, 0);
+  if (isLeft) {
+    grad.addColorStop(0, '#ffe659');
+    grad.addColorStop(0.5, '#f4c830');
+    grad.addColorStop(1, '#fff39e');
+  } else {
+    grad.addColorStop(0, '#72ffd2');
+    grad.addColorStop(0.5, '#28c488');
+    grad.addColorStop(1, '#a6ffe2');
+  }
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+
+  // Horizontal bright pure-white glowing center spine (iconic FlickNoteCap look!)
+  const spine = g.createLinearGradient(0, 82, 0, 174);
+  spine.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  spine.addColorStop(0.32, 'rgba(255, 255, 255, 0.85)');
+  spine.addColorStop(0.5, '#ffffff');
+  spine.addColorStop(0.68, 'rgba(255, 255, 255, 0.85)');
+  spine.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  g.fillStyle = spine;
+  g.fillRect(0, 82, 256, 92);
+
+  // Subtle metallic bevel highlight lines
+  g.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+  g.lineWidth = 4;
+  g.strokeRect(2, 2, 252, 252);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -740,6 +782,10 @@ export class StageRenderer {
       left: createSkyFlickTexture('left'),
       right: createSkyFlickTexture('right')
     };
+    this.texSkyFlickCap = {
+      left: createSkyFlickCapTexture('left'),
+      right: createSkyFlickCapTexture('right')
+    };
     this.texSkyHold = createSkyHoldTexture();
 
     this.laneBeams = [];
@@ -782,6 +828,16 @@ export class StageRenderer {
         transparent: true,
         opacity: 0.96,
         depthWrite: false,
+        side: THREE.DoubleSide
+      })
+    };
+    this.matSkyFlickCap = {
+      left: new THREE.MeshBasicMaterial({
+        map: this.texSkyFlickCap.left,
+        side: THREE.DoubleSide
+      }),
+      right: new THREE.MeshBasicMaterial({
+        map: this.texSkyFlickCap.right,
         side: THREE.DoubleSide
       })
     };
@@ -879,7 +935,11 @@ export class StageRenderer {
 
   _disposeGroup(group) {
     const sharedGeos = new Set([this.geoNotePrism, this.geoUnitBox, this.geoUnitPlane, this.geoRing]);
-    const sharedMats = new Set([...Object.values(this.matTap), ...Object.values(this.matSkyFlick)]);
+    const sharedMats = new Set([
+      ...Object.values(this.matTap),
+      ...Object.values(this.matSkyFlick),
+      ...Object.values(this.matSkyFlickCap)
+    ]);
     while (group.children.length) {
       const obj = group.children[0];
       group.remove(obj);
@@ -1568,54 +1628,40 @@ export class StageRenderer {
       return { kind: 'skyHold', group, ribbon, geo, mat, headCap, capMat, segs };
     }
 
-    // Balanced In Falsus Sky Flick:
-    // Crisp timing bar + bold tapered comet fin (0.33 tall, clear from far away without forming a dense wall)
-    // + sharp faceted directional arrowhead cap on the swipe side.
+    // Authentic In Falsus Sky Flick (1:1 horizontal flat swept blade on sky plane!):
+    // Lies FLAT on Y = SKY_Y extending backward (-Z), with dramatic swept concave silhouette:
+    //   - Left Flick  : Golden-yellow blade sweeping back-left
+    //   - Right Flick : Emerald-mint blade sweeping back-right
+    // Zero vertical wall so dense streams NEVER block ground notes underneath!
     const isLeft = sn.dir === 'left';
     const mat = isLeft ? this.matSkyFlick.left : this.matSkyFlick.right;
-    const w = Math.max(0.96, (sn.halfWidth || 0.32) * 2 * SKY_HALF_W);
+    const w = Math.max(2.15, (sn.halfWidth || 0.36) * 2.45 * SKY_HALF_W);
+    const bladeDepth = Math.max(4.6, Math.min(6.4, w * 1.75));
 
     const holder = new THREE.Group();
-    const face = new THREE.Mesh(this.geoUnitPlane, mat);
-    face.scale.set(w, 0.33, 1);
-    face.position.y = 0.165;
-    face.rotation.x = -0.18;
-    holder.add(face);
 
-    const sign = isLeft ? -1 : 1;
-    const tipShape = new THREE.Shape();
-    tipShape.moveTo(0, 0.165);
-    tipShape.lineTo(sign * 0.34, 0.01);
-    tipShape.lineTo(0, -0.125);
-    tipShape.lineTo(sign * 0.06, 0.01);
-    tipShape.closePath();
-    const tipGeo = new THREE.ShapeGeometry(tipShape);
-    const tipMat = new THREE.MeshBasicMaterial({
-      color: isLeft ? '#7af8ff' : '#ff86dc',
+    // Flat horizontal swept blade lying directly on the sky plane, extending backward (-Z) from timing edge z=0
+    const blade = new THREE.Mesh(this.geoUnitPlane, mat);
+    blade.rotation.x = -Math.PI / 2;
+    blade.scale.set(w, bladeDepth, 1);
+    blade.position.set(0, 0.028, -bladeDepth * 0.5);
+    holder.add(blade);
+
+    // Crisp luminous timing bar right along the front leading edge (z = 0)
+    const baseMat = new THREE.MeshBasicMaterial({
+      color: isLeft ? '#fff394' : '#a8ffe2',
       transparent: true,
       opacity: 0.96,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
-    const tip = new THREE.Mesh(tipGeo, tipMat);
-    tip.position.set(sign * (w * 0.5 + 0.01), 0.145, 0.01);
-    tip.rotation.x = -0.18;
-    holder.add(tip);
-
-    const baseMat = new THREE.MeshBasicMaterial({
-      color: isLeft ? '#7ef8ff' : '#ff8be0',
-      transparent: true,
-      opacity: 0.94,
       depthWrite: false
     });
     const baseBar = new THREE.Mesh(this.geoUnitBox, baseMat);
-    baseBar.scale.set(w, 0.048, 0.16);
-    baseBar.position.y = 0.024;
+    baseBar.scale.set(w, 0.055, 0.16);
+    baseBar.position.set(0, 0.028, 0);
     holder.add(baseBar);
 
     group.add(holder);
     this.notesGroup.add(group);
-    return { kind: 'skyFlick', group, bar: holder, capMat: baseMat, tipGeo, tipMat };
+    return { kind: 'skyFlick', group, bar: holder, capMat: baseMat };
   }
 
   removeSkyNoteMesh(key) {
