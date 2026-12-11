@@ -575,72 +575,78 @@ function createGlowBeamTexture(rgbaTop, rgbaBot) {
 function createSkyFlickTexture(dir) {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 128;
+  c.height = 144;
   const g = c.getContext('2d');
   const isLeft = dir === 'left';
 
-  g.clearRect(0, 0, 512, 128);
+  g.clearRect(0, 0, 512, 144);
 
-  // Tapered aerodynamic fin silhouette (tallest at swipe-tip end, smoothly tapering to 0 at tail)
+  // Balanced aerodynamic comet fin: bold and unmistakable from far away,
+  // gently tapered toward the tail so dense streams stay readable without forming a solid wall.
   g.save();
   g.beginPath();
   if (isLeft) {
-    g.moveTo(0, 128);
-    g.lineTo(0, 14);
-    g.quadraticCurveTo(150, 56, 512, 112);
-    g.lineTo(512, 128);
+    g.moveTo(0, 144);
+    g.lineTo(0, 8);
+    g.quadraticCurveTo(220, 26, 512, 76);
+    g.lineTo(512, 144);
   } else {
-    g.moveTo(512, 128);
-    g.lineTo(512, 14);
-    g.quadraticCurveTo(362, 56, 0, 112);
-    g.lineTo(0, 128);
+    g.moveTo(512, 144);
+    g.lineTo(512, 8);
+    g.quadraticCurveTo(292, 26, 0, 76);
+    g.lineTo(0, 144);
   }
   g.closePath();
 
   const bg = g.createLinearGradient(isLeft ? 0 : 512, 0, isLeft ? 512 : 0, 0);
   if (isLeft) {
-    bg.addColorStop(0, 'rgba(36, 232, 255, 0.84)');
-    bg.addColorStop(0.45, 'rgba(56, 178, 255, 0.48)');
-    bg.addColorStop(1, 'rgba(56, 120, 240, 0.08)');
+    bg.addColorStop(0, 'rgba(0, 212, 255, 0.96)');
+    bg.addColorStop(0.55, 'rgba(28, 128, 224, 0.86)');
+    bg.addColorStop(1, 'rgba(46, 72, 178, 0.46)');
   } else {
-    bg.addColorStop(0, 'rgba(255, 92, 186, 0.84)');
-    bg.addColorStop(0.45, 'rgba(236, 78, 176, 0.48)');
-    bg.addColorStop(1, 'rgba(176, 54, 168, 0.08)');
+    bg.addColorStop(0, 'rgba(255, 76, 178, 0.96)');
+    bg.addColorStop(0.55, 'rgba(216, 48, 152, 0.86)');
+    bg.addColorStop(1, 'rgba(138, 32, 134, 0.46)');
   }
   g.fillStyle = bg;
   g.fill();
 
-  // Crisp glowing top edge along the tapered curve
-  g.strokeStyle = isLeft ? 'rgba(180, 252, 255, 0.92)' : 'rgba(255, 200, 236, 0.92)';
-  g.lineWidth = 4;
+  // Crisp glowing top & leading edge outline
+  g.strokeStyle = isLeft ? 'rgba(195, 253, 255, 0.96)' : 'rgba(255, 206, 238, 0.96)';
+  g.lineWidth = 6;
   g.stroke();
   g.restore();
 
-  // Razor-bright luminous bottom core line (FlickNote-Core)
+  // Bright luminous bottom core bar (FlickNote-Core)
   const core = g.createLinearGradient(isLeft ? 0 : 512, 0, isLeft ? 512 : 0, 0);
-  core.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-  core.addColorStop(0.65, isLeft ? 'rgba(136, 244, 255, 0.88)' : 'rgba(255, 168, 224, 0.88)');
-  core.addColorStop(1, isLeft ? 'rgba(92, 210, 255, 0.45)' : 'rgba(255, 116, 198, 0.45)');
+  core.addColorStop(0, '#ffffff');
+  core.addColorStop(0.7, isLeft ? 'rgba(156, 248, 255, 0.95)' : 'rgba(255, 182, 230, 0.95)');
+  core.addColorStop(1, isLeft ? 'rgba(104, 220, 255, 0.72)' : 'rgba(255, 132, 208, 0.72)');
   g.fillStyle = core;
-  g.fillRect(0, 112, 512, 16);
+  g.fillRect(0, 126, 512, 18);
 
-  // Two sleek high-contrast directional chevrons near the swipe-leading half
+  // Three bold, dark-outlined pure-white directional chevrons along the fin
   const sign = isLeft ? -1 : 1;
-  const xs = isLeft ? [88, 172] : [424, 340];
+  const xs = isLeft ? [86, 198, 310] : [426, 314, 202];
   g.lineJoin = 'round';
   g.lineCap = 'round';
-  for (const cx of xs) {
+  for (let i = 0; i < xs.length; i++) {
+    const cx = xs[i];
+    const topY = 30 + i * 14;
+    const botY = 124;
+    const midY = (topY + botY) * 0.5;
+    const dx = 32 - i * 3;
     g.beginPath();
-    g.moveTo(cx + sign * 24, 86);
-    g.lineTo(cx - sign * 14, 52);
-    g.lineTo(cx - sign * 30, 52);
-    g.lineTo(cx + sign * 6, 86);
-    g.lineTo(cx - sign * 30, 116);
-    g.lineTo(cx - sign * 14, 116);
+    g.moveTo(cx + sign * dx, midY);
+    g.lineTo(cx - sign * (dx * 0.55), topY);
+    g.lineTo(cx - sign * (dx * 1.15), topY);
+    g.lineTo(cx + sign * (dx * 0.28), midY);
+    g.lineTo(cx - sign * (dx * 1.15), botY);
+    g.lineTo(cx - sign * (dx * 0.55), botY);
     g.closePath();
 
-    g.strokeStyle = 'rgba(6, 12, 28, 0.78)';
-    g.lineWidth = 6;
+    g.strokeStyle = 'rgba(4, 10, 24, 0.90)';
+    g.lineWidth = 9;
     g.stroke();
     g.fillStyle = '#ffffff';
     g.fill();
@@ -652,8 +658,8 @@ function createSkyFlickTexture(dir) {
 }
 
 /**
- * Authentic In Falsus Sky Hold glass ribbon (inspired by notes_track_matid_skylane_AlbedoTransparency):
- * Ultra-translucent lavender-white glass body with luminous outer edges so ground notes stay 100% readable underneath.
+ * Balanced In Falsus Sky Hold ribbon: clearly visible luminous lavender-violet ribbon
+ * with crisp glowing rails while still allowing ground notes underneath to read through.
  */
 function createSkyHoldTexture() {
   const c = document.createElement('canvas');
@@ -663,20 +669,24 @@ function createSkyHoldTexture() {
   g.clearRect(0, 0, 256, 256);
 
   const grad = g.createLinearGradient(0, 0, 256, 0);
-  grad.addColorStop(0, 'rgba(236, 222, 255, 0.92)');
-  grad.addColorStop(0.08, 'rgba(184, 148, 255, 0.44)');
-  grad.addColorStop(0.28, 'rgba(176, 162, 255, 0.14)');
-  grad.addColorStop(0.5, 'rgba(232, 228, 255, 0.08)');
-  grad.addColorStop(0.72, 'rgba(176, 162, 255, 0.14)');
-  grad.addColorStop(0.92, 'rgba(184, 148, 255, 0.44)');
-  grad.addColorStop(1, 'rgba(236, 222, 255, 0.92)');
+  grad.addColorStop(0, 'rgba(244, 232, 255, 0.96)');
+  grad.addColorStop(0.08, 'rgba(182, 130, 255, 0.68)');
+  grad.addColorStop(0.5, 'rgba(146, 108, 242, 0.34)');
+  grad.addColorStop(0.92, 'rgba(182, 130, 255, 0.68)');
+  grad.addColorStop(1, 'rgba(244, 232, 255, 0.96)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 256, 256);
 
+  // Subtle plasma scanlines for clear motion feel
+  g.fillStyle = 'rgba(232, 214, 255, 0.16)';
+  for (let y = 0; y < 256; y += 24) {
+    g.fillRect(12, y, 232, 3);
+  }
+
   // Crisp bright outer rail lines
-  g.fillStyle = 'rgba(248, 240, 255, 0.96)';
-  g.fillRect(0, 0, 10, 256);
-  g.fillRect(246, 0, 10, 256);
+  g.fillStyle = 'rgba(250, 242, 255, 0.98)';
+  g.fillRect(0, 0, 12, 256);
+  g.fillRect(244, 0, 12, 256);
 
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -763,14 +773,14 @@ export class StageRenderer {
       left: new THREE.MeshBasicMaterial({
         map: this.texSkyFlick.left,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.96,
         depthWrite: false,
         side: THREE.DoubleSide
       }),
       right: new THREE.MeshBasicMaterial({
         map: this.texSkyFlick.right,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.96,
         depthWrite: false,
         side: THREE.DoubleSide
       })
@@ -1542,66 +1552,65 @@ export class StageRenderer {
       const mat = new THREE.MeshBasicMaterial({
         map: texClone,
         transparent: true,
-        opacity: 0.64,
+        opacity: 0.78,
         side: THREE.DoubleSide,
         depthWrite: false
       });
       const ribbon = new THREE.Mesh(geo, mat);
       group.add(ribbon);
 
-      const capMat = new THREE.MeshBasicMaterial({ color: '#f4e4ff', transparent: true, opacity: 0.85, depthWrite: false });
+      const capMat = new THREE.MeshBasicMaterial({ color: '#f4e4ff', transparent: true, opacity: 0.92, depthWrite: false });
       const headCap = new THREE.Mesh(this.geoUnitBox, capMat);
-      headCap.scale.set(Math.max(0.45, (sn.halfWidth || 0.3) * 2 * SKY_HALF_W), 0.045, 0.16);
+      headCap.scale.set(Math.max(0.45, (sn.halfWidth || 0.3) * 2 * SKY_HALF_W), 0.06, 0.20);
       group.add(headCap);
 
       this.notesGroup.add(group);
       return { kind: 'skyHold', group, ribbon, geo, mat, headCap, capMat, segs };
     }
 
-    // Authentic In Falsus Sky Flick:
-    // Ultra-slim timing bar on the sky plane + low-profile tapered translucent comet fin + sharp directional end cap.
-    // Keeps sightlines 100% clear even during rapid, dense sky-flick streams!
+    // Balanced In Falsus Sky Flick:
+    // Crisp timing bar + bold tapered comet fin (0.33 tall, clear from far away without forming a dense wall)
+    // + sharp faceted directional arrowhead cap on the swipe side.
     const isLeft = sn.dir === 'left';
     const mat = isLeft ? this.matSkyFlick.left : this.matSkyFlick.right;
-    const w = Math.max(0.92, (sn.halfWidth || 0.32) * 2 * SKY_HALF_W);
+    const w = Math.max(0.96, (sn.halfWidth || 0.32) * 2 * SKY_HALF_W);
 
     const holder = new THREE.Group();
     const face = new THREE.Mesh(this.geoUnitPlane, mat);
-    face.scale.set(w, 0.24, 1);
-    face.position.y = 0.12;
+    face.scale.set(w, 0.33, 1);
+    face.position.y = 0.165;
     face.rotation.x = -0.18;
     holder.add(face);
 
-    // Compact faceted directional arrow end-cap (FlickNoteCap style) on the swipe-leading side
     const sign = isLeft ? -1 : 1;
     const tipShape = new THREE.Shape();
-    tipShape.moveTo(0, 0.12);
-    tipShape.lineTo(sign * 0.28, 0.01);
-    tipShape.lineTo(0, -0.09);
+    tipShape.moveTo(0, 0.165);
+    tipShape.lineTo(sign * 0.34, 0.01);
+    tipShape.lineTo(0, -0.125);
     tipShape.lineTo(sign * 0.06, 0.01);
     tipShape.closePath();
     const tipGeo = new THREE.ShapeGeometry(tipShape);
     const tipMat = new THREE.MeshBasicMaterial({
       color: isLeft ? '#7af8ff' : '#ff86dc',
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.96,
       depthWrite: false,
       side: THREE.DoubleSide
     });
     const tip = new THREE.Mesh(tipGeo, tipMat);
-    tip.position.set(sign * (w * 0.5 + 0.01), 0.10, 0.01);
+    tip.position.set(sign * (w * 0.5 + 0.01), 0.145, 0.01);
     tip.rotation.x = -0.18;
     holder.add(tip);
 
     const baseMat = new THREE.MeshBasicMaterial({
       color: isLeft ? '#7ef8ff' : '#ff8be0',
       transparent: true,
-      opacity: 0.90,
+      opacity: 0.94,
       depthWrite: false
     });
     const baseBar = new THREE.Mesh(this.geoUnitBox, baseMat);
-    baseBar.scale.set(w, 0.036, 0.13);
-    baseBar.position.y = 0.018;
+    baseBar.scale.set(w, 0.048, 0.16);
+    baseBar.position.y = 0.024;
     holder.add(baseBar);
 
     group.add(holder);
@@ -1656,13 +1665,13 @@ export class StageRenderer {
       mat.map.offset.y = -nowSec * (isActivelyHeld ? 2.4 : 0.9);
     }
     if (isDropped) {
-      mat.opacity = 0.34;
+      mat.opacity = 0.44;
       mat.color.set('#8f9eb3');
     } else if (isActivelyHeld) {
-      mat.opacity = 0.80;
+      mat.opacity = 0.92;
       mat.color.set('#ffffff');
     } else {
-      mat.opacity = 0.62;
+      mat.opacity = 0.78;
       mat.color.set('#f2e6ff');
     }
   }
