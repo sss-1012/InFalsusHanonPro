@@ -327,6 +327,19 @@
           <p class="field-hint" style="margin-top:0">点击下方轨道按键后按下新键即可绑定（Esc 取消）。</p>
           <div id="bindings"></div>
 
+          <h2 class="mt-14">完整模式 · 鼠标天键设置</h2>
+          <label class="toggle">
+            <span>游玩时隐藏并锁定鼠标</span>
+            <input id="hideCursor" type="checkbox" checked />
+          </label>
+          <p class="field-hint" style="margin-top:4px">开启后完整模式游玩隐藏系统光标并防撞屏幕边缘；按 Esc 暂停自动恢复鼠标。</p>
+
+          <label class="field">
+            天键鼠标灵敏度
+            <output id="mouseSensitivity-value">1.50×</output>
+            <input id="mouseSensitivity" type="range" min="0.3" max="3.0" step="0.05" value="1.5" />
+          </label>
+
           <div class="audio-control">
             <label class="audio-heading" for="sound">
               <input id="sound" type="checkbox" checked />
@@ -432,6 +445,12 @@
           <button data-hud-rate="0.5" class="hud-chip-btn">0.5×</button>
           <button data-hud-rate="0.75" class="hud-chip-btn">0.75×</button>
           <button data-hud-rate="1" class="hud-chip-btn">1.0×</button>
+        </div>
+        <div id="hud-sens-group" class="hud-rate-group" hidden>
+          <span class="hud-sens-lbl">鼠标</span>
+          <button id="hud-sens-down" class="hud-chip-btn" title="降低天键鼠标灵敏度 -0.10×">−</button>
+          <span id="hud-sens-val" class="hud-rate-val">1.50×</span>
+          <button id="hud-sens-up" class="hud-chip-btn" title="提高天键鼠标灵敏度 +0.10×">+</button>
         </div>
       </div>
     </div>

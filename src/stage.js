@@ -703,6 +703,28 @@ function createSkyFlickCapTexture(dir) {
  * Balanced In Falsus Sky Hold ribbon: clearly visible luminous lavender-violet ribbon
  * with crisp glowing rails while still allowing ground notes underneath to read through.
  */
+function createSkyAimBeamTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 64, 256);
+
+  // Rich warm amber-gold aim guide line fading smoothly along the track
+  const vGrad = g.createLinearGradient(0, 0, 0, 256);
+  vGrad.addColorStop(0, 'rgba(226, 154, 16, 0.0)');
+  vGrad.addColorStop(0.32, 'rgba(232, 162, 18, 0.42)');
+  vGrad.addColorStop(0.78, 'rgba(244, 178, 24, 0.80)');
+  vGrad.addColorStop(1, 'rgba(255, 196, 36, 0.94)');
+
+  g.fillStyle = vGrad;
+  g.fillRect(22, 0, 20, 256);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  return tex;
+}
+
 function createSkyHoldTexture() {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -787,6 +809,7 @@ export class StageRenderer {
       right: createSkyFlickCapTexture('right')
     };
     this.texSkyHold = createSkyHoldTexture();
+    this.texSkyAimBeam = createSkyAimBeamTexture();
 
     this.laneBeams = [];
     this.receptors = [];
@@ -1189,6 +1212,20 @@ export class StageRenderer {
         wing.position.set(dir * 0.42, 0, 0);
         cursorGroup.add(wing);
       }
+
+      // Longitudinal sky aim guide line (~24% of world Z depth -> visually ~halfway up the perspective track)
+      const aimLen = Math.max(6, (lineZ - farZ) * 0.24);
+      this.skyCursorAimMat = new THREE.MeshBasicMaterial({
+        map: this.texSkyAimBeam,
+        transparent: true,
+        opacity: 0.90,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const aimBeam = new THREE.Mesh(new THREE.PlaneGeometry(0.14, aimLen), this.skyCursorAimMat);
+      aimBeam.rotation.x = -Math.PI / 2;
+      aimBeam.position.set(0, -0.015, -aimLen * 0.5);
+      cursorGroup.add(aimBeam);
 
       // Vertical alignment drop-beam down to the ground deck
       this.skyCursorDropMat = new THREE.MeshBasicMaterial({

@@ -2431,3 +2431,19 @@ label,
   opacity: 0.78;
   text-shadow: 0 0 8px rgba(180, 120, 255, 0.45);
 }
+
+/* Hide OS cursor during Full Mode active play so only the 3D sky reticle is visible */
+body.hide-cursor,
+body.hide-cursor canvas {
+  cursor: none !important;
+}
+body.hide-cursor #hud button,
+body.hide-cursor #overlay button {
+  cursor: pointer !important;
+}
+.hud-sens-lbl {
+  font-size: 11px;
+  color: #b7c8e0;
+  padding: 0 4px 0 6px;
+  font-weight: 600;
+}

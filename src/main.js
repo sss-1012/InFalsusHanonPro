@@ -790,9 +790,63 @@ function syncAudioUi() {
   audio.syncGains(cfg);
 }
 
+function syncMouseSensUi() {
+  const val = Math.max(0.3, Math.min(3.0, Number(cfg.mouseSensitivity) || 1.0));
+  const txt = `${val.toFixed(2)}×`;
+  const rangeEl = $('#mouseSensitivity');
+  if (rangeEl) rangeEl.value = val;
+  const outEl = $('#mouseSensitivity-value');
+  if (outEl) outEl.textContent = txt;
+  const hudVal = $('#hud-sens-val');
+  if (hudVal) hudVal.textContent = txt;
+  const hudGroup = $('#hud-sens-group');
+  if (hudGroup) hudGroup.hidden = cfg.playMode !== 'full';
+}
+
+function shouldHideSkyCursor() {
+  return Boolean(
+    cfg.playMode === 'full' &&
+      cfg.hideCursor &&
+      !cfg.autoPlay &&
+      (engine.mode === 'playing' || engine.mode === 'resuming')
+  );
+}
+
+function requestSkyPointerLock() {
+  if (!shouldHideSkyCursor()) return;
+  const canvas = stage.renderer.domElement;
+  if (document.pointerLockElement === canvas) return;
+  try {
+    const p = canvas.requestPointerLock?.();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch {
+    // ignore if browser requires direct user gesture
+  }
+}
+
+function releaseSkyPointerLock() {
+  try {
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function syncCursorMode(tryLock = false) {
+  const hide = shouldHideSkyCursor();
+  document.body.classList.toggle('hide-cursor', hide);
+  if (hide) {
+    if (tryLock) requestSkyPointerLock();
+  } else {
+    releaseSkyPointerLock();
+  }
+}
+
 // ==================== WIRE ALL FORM CONTROLS ====================
 function hydrateAllControls() {
-  for (const id of ['slope', 'wingAngle', 'judgementZ', 'farDistance', 'approachCurve', 'offset', 'volume', 'musicVolume', 'hitVolume']) {
+  for (const id of ['slope', 'wingAngle', 'judgementZ', 'farDistance', 'approachCurve', 'offset', 'volume', 'musicVolume', 'hitVolume', 'mouseSensitivity']) {
     const el = $('#' + id);
     el.value = cfg[id];
     el.oninput = () => {
@@ -806,11 +860,15 @@ function hydrateAllControls() {
       if (['volume', 'musicVolume', 'hitVolume'].includes(id)) {
         syncAudioUi();
       }
+      if (id === 'mouseSensitivity') {
+        syncMouseSensUi();
+      }
     };
     el.onchange = () => {
       if (!el.checkValidity() || el.value === '') el.value = cfg[id];
     };
   }
+  syncMouseSensUi();
 
   for (const id of ['speed', 'speed-number']) {
     const el = $('#' + id);
@@ -829,7 +887,7 @@ function hydrateAllControls() {
     };
   }
 
-  for (const id of ['sound', 'hitSound', 'metronome', 'showSideDecor', 'hitEffects', 'mirror', 'loopMode', 'showFingering', 'autoPlay']) {
+  for (const id of ['sound', 'hitSound', 'metronome', 'showSideDecor', 'hitEffects', 'mirror', 'loopMode', 'showFingering', 'autoPlay', 'hideCursor']) {
     const el = $('#' + id);
     el.checked = Boolean(cfg[id]);
     el.onchange = () => {
@@ -838,6 +896,7 @@ function hydrateAllControls() {
       if (['sound', 'hitSound', 'metronome'].includes(id)) syncAudioUi();
       if (id === 'showSideDecor') syncStageAndCamera();
       if (id === 'mirror') setLivePreview(activePreviewId);
+      if (id === 'hideCursor' || id === 'autoPlay') syncCursorMode(false);
       updateSummary();
     };
   }
@@ -1095,9 +1154,11 @@ function handlePauseState(state) {
     $('#modal-title').textContent = '已暂停';
     $('#results').replaceChildren();
     $('#resume').hidden = false;
+    syncCursorMode(false);
   } else if (state === 'resuming') {
     $('#overlay').hidden = true;
     $('#overlay').classList.remove('is-paused');
+    syncCursorMode(true);
   } else if (state === 'setup') {
     $('#setup').hidden = false;
     $('#hud').hidden = true;
@@ -1105,11 +1166,13 @@ function handlePauseState(state) {
     $('#overlay').classList.remove('is-paused');
     $('#effects').replaceChildren();
     document.body.classList.remove('playing');
+    syncCursorMode(false);
     updateLaneLabels();
   }
 }
 
 function showResultsModal(snap) {
+  syncCursorMode(false);
   $('#overlay').hidden = false;
   $('#overlay').classList.remove('is-paused');
   $('#modal-tag').textContent = snap.hpDepleted ? 'TRACK LOST · ENDLESS' : 'SESSION COMPLETE';
@@ -1253,6 +1316,8 @@ async function startSession() {
   initHandHud();
   document.body.classList.add('playing');
   updateLaneLabels();
+  syncMouseSensUi();
+  syncCursorMode(true);
   if (cfg.playMode === 'full' && isBetaUnlocked()) {
     trackBetaEvent('beta/unlocked-play', 'BETA 完整模式开局练习');
   }
@@ -1263,8 +1328,19 @@ $('#hud-auto-btn').onclick = () => {
   cfg.autoPlay = !cfg.autoPlay;
   $('#autoPlay').checked = cfg.autoPlay;
   judgementColors = saveConfig(cfg);
+  syncCursorMode(true);
   renderHud(engine.getHudSnapshot());
 };
+$('#hud-sens-down')?.addEventListener('click', () => {
+  cfg.mouseSensitivity = Math.max(0.3, Math.round(((Number(cfg.mouseSensitivity) || 1) - 0.1) * 100) / 100);
+  judgementColors = saveConfig(cfg);
+  syncMouseSensUi();
+});
+$('#hud-sens-up')?.addEventListener('click', () => {
+  cfg.mouseSensitivity = Math.min(3.0, Math.round(((Number(cfg.mouseSensitivity) || 1) + 0.1) * 100) / 100);
+  judgementColors = saveConfig(cfg);
+  syncMouseSensUi();
+});
 $('#hud-finger-btn').onclick = () => {
   cfg.showFingering = !cfg.showFingering;
   $('#showFingering').checked = cfg.showFingering;
@@ -1393,6 +1469,13 @@ const activePointers = new Map(); // pointerId -> lane
 
 stage.renderer.domElement.addEventListener('pointerdown', (e) => {
   if (engine.mode !== 'playing') return;
+  // In Full Mode with desktop mouse, clicking the stage re-engages Pointer Lock for sky tracking
+  if (cfg.playMode === 'full' && e.pointerType === 'mouse') {
+    if (shouldHideSkyCursor() && document.pointerLockElement !== stage.renderer.domElement) {
+      requestSkyPointerLock();
+    }
+    return;
+  }
   const ndc = new THREE.Vector2(
     (e.clientX / window.innerWidth) * 2 - 1,
     1 - (e.clientY / window.innerHeight) * 2
@@ -1433,13 +1516,29 @@ window.addEventListener('pointerup', releasePointer);
 window.addEventListener('pointercancel', releasePointer);
 
 // Mouse horizontal tracking for Full Mode BETA Sky Slider & Sky Hold
+// Supports BOTH Pointer Lock relative movementX (no screen-edge limit) and standard absolute pointermove!
 window.addEventListener('pointermove', (e) => {
   if (cfg.playMode !== 'full') return;
   if (engine.mode === 'playing' && cfg.autoPlay) return;
+  const sens = Math.max(0.3, Math.min(3.0, Number(cfg.mouseSensitivity) || 1.0));
+  if (document.pointerLockElement === stage.renderer.domElement) {
+    const scalePx = Math.max(320, window.innerWidth * 0.42);
+    const deltaNorm = (e.movementX / scalePx) * sens;
+    engine.setSkyCursor(engine.skyCursorX + deltaNorm);
+    return;
+  }
   const w = Math.max(1, window.innerWidth);
-  const sens = Number(cfg.mouseSensitivity || 1.0);
   const normX = ((e.clientX / w) - 0.5) * 2.5 * sens;
   engine.setSkyCursor(normX);
+});
+
+// If user presses Esc to exit Pointer Lock during active Full Mode play, also pause cleanly
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === stage.renderer.domElement;
+  if (!locked && engine.mode === 'playing' && shouldHideSkyCursor()) {
+    // Keep cursor hidden via CSS until paused or click to re-lock
+    document.body.classList.toggle('hide-cursor', shouldHideSkyCursor());
+  }
 });
 
 // ==================== MODE SWITCHER & BETA INVITE GATE ====================
