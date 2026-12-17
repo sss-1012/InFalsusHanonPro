@@ -1,4 +1,5 @@
-import { appendChartCycle, buildChart, buildPreviewEvents, sampleSkyHoldX } from './patterns.js';
+import { appendChartCycle, buildChart, buildPreviewEvents, sampleSkyHoldHalfWidth, sampleSkyHoldX } from './patterns.js';
+import { buildCustomChart } from './customChart.js';
 
 const HOLD_GRACE_MS = 75;
 const WIDE_DOUBLE_GUARD_MS = 45;
@@ -64,6 +65,7 @@ export class GameEngine {
 
     this.preview = null;
     this.previewId = null;
+    this.abLoop = { a: null, b: null };
   }
 
   setSkyCursor(normX) {
@@ -82,29 +84,52 @@ export class GameEngine {
     const hist = this.skyMoveHistory;
     if (hist.length < 2) return false;
     const now = performance.now();
-    const recent = hist.filter((p) => now - p.t <= 125);
+    const recent = hist.filter((p) => now - p.t <= 105);
     if (recent.length < 2) return false;
 
-    const first = recent[0];
+    // Scan backwards from the latest sample to measure monotonic directional travel,
+    // so rapid alternating Left <-> Right flicks never cancel each other out!
     const last = recent[recent.length - 1];
-    const dx = last.x - first.x;
-    const FLICK_MIN_DX = 0.085; // required horizontal swipe travel in normalized sky units
+    let anchorX = last.x;
+    let minX = last.x;
+    let maxX = last.x;
+    let bestTravel = 0;
 
-    // Must swipe strictly in the required direction (left = negative dx, right = positive dx)
-    const dirOk = dir === 'left' ? dx <= -FLICK_MIN_DX : dx >= FLICK_MIN_DX;
-    if (!dirOk) return false;
+    for (let i = recent.length - 2; i >= 0; i--) {
+      const px = recent[i].x;
+      minX = Math.min(minX, px);
+      maxX = Math.max(maxX, px);
+      const travel = dir === 'left' ? px - last.x : last.x - px;
+      if (travel > bestTravel) {
+        bestTravel = travel;
+        anchorX = px;
+      }
+      // Stop extending past a sharp reversal in the opposite direction
+      if (travel < -0.04) break;
+    }
 
-    // Cursor or its swipe segment must intersect the flick's horizontal zone
-    const minX = Math.min(first.x, last.x);
-    const maxX = Math.max(first.x, last.x);
-    const zoneMin = targetX - halfWidth - 0.24;
-    const zoneMax = targetX + halfWidth + 0.24;
-    return maxX >= zoneMin && minX <= zoneMax;
+    const FLICK_MIN_DX = 0.042;
+    if (bestTravel < FLICK_MIN_DX) return false;
+
+    // Cursor or its swipe segment must intersect the flick's horizontal zone (with ergonomic grace)
+    const segMin = Math.min(anchorX, last.x, minX);
+    const segMax = Math.max(anchorX, last.x, maxX);
+    const zoneMin = targetX - halfWidth - 0.30;
+    const zoneMax = targetX + halfWidth + 0.30;
+    return segMax >= zoneMin && segMin <= zoneMax;
   }
 
   setPreview(exId, mirror, playMode = 'keyboard') {
     this.previewId = exId;
     this.preview = buildPreviewEvents(exId, mirror, playMode);
+    if (this.mode === 'setup') {
+      this.stage.clearNotes();
+    }
+  }
+
+  setCustomPreview(previewObj) {
+    this.previewId = null;
+    this.preview = previewObj || null;
     if (this.mode === 'setup') {
       this.stage.clearNotes();
     }
@@ -119,6 +144,7 @@ export class GameEngine {
     this.audio.stopAll();
 
     this.chart = buildChart(cfg);
+    this.abLoop = { a: null, b: null };
     this.currentRate = Number(cfg.playRate || 1.0);
     this.time = 0;
     this.startPerf = performance.now();
@@ -154,6 +180,185 @@ export class GameEngine {
     this.stage.updateCamera(cfg, 'playing');
     this.cb.onHud(this.getHudSnapshot());
     return true;
+  }
+
+  async startCustom(diffEntry, cfg, judgementColors, startSongMs = 0, audioDurationMs = 0) {
+    if (!diffEntry?.parsedChart) return false;
+    this.cfg = cfg;
+    this.judgementColors = judgementColors;
+
+    await this.audio.ensureContext(cfg);
+    this.audio.stopAll();
+
+    this.chart = buildCustomChart(diffEntry, cfg, audioDurationMs);
+    this.abLoop = { a: null, b: null };
+    this.currentRate = Number(cfg.playRate || 1.0);
+    this.time = 0;
+    this.startPerf = performance.now();
+    this.mode = 'playing';
+
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.hp = 100;
+    this.hpDepleted = false;
+    this.scoreAcc = 0;
+    this.resolvedCount = 0;
+    this.windowCounts = Array(cfg.windows.length + 1).fill(0);
+    this.errors = [];
+    this.fastCount = 0;
+    this.lateCount = 0;
+    this.typeStats = {
+      smallTap: { hit: 0, total: 0 },
+      wideTap: { hit: 0, total: 0 },
+      hold: { hit: 0, total: 0 },
+      sky: { hit: 0, total: 0 }
+    };
+    this.skyHolding = false;
+
+    this.pressedKeys.clear();
+    this.pressedLanes.fill(false);
+    this.autoLaneUntil.fill(0);
+    this.autoFingerUntil.fill(0);
+    this.wideGuardUntil.fill(0);
+    this.strictWidePressed.clear();
+    this.stage.clearNotes();
+
+    this.stage.updateCamera(cfg, 'playing');
+    if (startSongMs > 0) {
+      this.seekToSongMs(startSongMs, { preRollMs: 1400, resetStats: true });
+    } else {
+      this._syncAudioSchedule();
+      this.cb.onHud(this.getHudSnapshot());
+    }
+    return true;
+  }
+
+  getSongTimeMs() {
+    if (!this.chart?.isCustom) return Math.max(0, this.time);
+    const rate = this.currentRate || 1.0;
+    const raw = (this.time - (this.chart.leadInMs ?? 0)) * rate;
+    return Math.max(0, Math.min(this.chart.baseDurationMs || 0, raw));
+  }
+
+  getSongDurationMs() {
+    if (!this.chart?.isCustom) return this.chart?.end || 0;
+    return this.chart.baseDurationMs || 0;
+  }
+
+  setAbLoopPoint(which, songMs = null) {
+    if (!this.chart?.isCustom) return;
+    const ms = songMs === null ? this.getSongTimeMs() : Math.max(0, Math.min(this.chart.baseDurationMs, songMs));
+    if (which === 'clear') {
+      this.abLoop = { a: null, b: null };
+    } else if (which === 'a') {
+      this.abLoop.a = ms;
+      if (this.abLoop.b !== null && this.abLoop.b <= ms + 400) this.abLoop.b = null;
+    } else if (which === 'b') {
+      if (this.abLoop.a === null) {
+        this.abLoop.a = Math.max(0, ms - 5000);
+      }
+      if (ms > this.abLoop.a + 400) {
+        this.abLoop.b = ms;
+      }
+    }
+    this.cb.onHud(this.getHudSnapshot());
+  }
+
+  /**
+   * Jump to any timestamp (in raw 1.0x song ms) in Custom Chart mode.
+   * Works smoothly both while playing and while paused!
+   */
+  seekToSongMs(targetSongMs, opts = {}) {
+    if (!this.chart?.isCustom) return;
+    const rate = this.currentRate || 1.0;
+    const clampedSongMs = Math.max(0, Math.min(this.chart.baseDurationMs || 0, Number(targetSongMs) || 0));
+    const preRollMs = opts.preRollMs !== undefined ? opts.preRollMs : clampedSongMs > 0 ? 1100 : 0;
+    const targetChartTime = (this.chart.leadInMs ?? 0) + clampedSongMs / rate;
+    const jumpChartTime = Math.max(0, targetChartTime - preRollMs);
+    const skipCutoff = targetChartTime - 40;
+
+    for (const n of this.chart.notes) {
+      if (n.time < skipCutoff) {
+        n.state = 'done';
+        n.headJudged = true;
+        n.dropped = false;
+        for (const tk of n.ticks) tk.resolved = true;
+      } else {
+        n.state = 'pending';
+        n.headJudged = false;
+        n.headResult = null;
+        n.headError = null;
+        n.dropped = false;
+        n.lastHeldTime = -Infinity;
+        for (const tk of n.ticks) {
+          tk.resolved = false;
+          tk.hit = false;
+        }
+      }
+    }
+
+    if (this.chart.skyNotes?.length) {
+      for (const sn of this.chart.skyNotes) {
+        if (sn.time < skipCutoff) {
+          sn.state = 'done';
+          sn.headJudged = true;
+          sn.dropped = false;
+          if (sn.ticks) for (const tk of sn.ticks) tk.resolved = true;
+        } else {
+          sn.state = 'pending';
+          sn.headJudged = false;
+          sn.headResult = null;
+          sn.headError = null;
+          sn.dropped = false;
+          sn.lastInsideTime = -Infinity;
+          if (sn.ticks) {
+            for (const tk of sn.ticks) {
+              tk.resolved = false;
+              tk.hit = false;
+            }
+          }
+        }
+      }
+    }
+
+    this.combo = 0;
+    this.skyHolding = false;
+    this.autoLaneUntil.fill(0);
+    this.autoFingerUntil.fill(0);
+    this.wideGuardUntil.fill(0);
+    this.strictWidePressed.clear();
+    this.stage.clearNotes();
+
+    if (opts.resetStats) {
+      this.maxCombo = 0;
+      this.hp = 100;
+      this.hpDepleted = false;
+      this.scoreAcc = 0;
+      this.resolvedCount = 0;
+      this.windowCounts = Array((this.cfg?.windows?.length ?? 3) + 1).fill(0);
+      this.errors = [];
+      this.fastCount = 0;
+      this.lateCount = 0;
+      this.typeStats = {
+        smallTap: { hit: 0, total: 0 },
+        wideTap: { hit: 0, total: 0 },
+        hold: { hit: 0, total: 0 },
+        sky: { hit: 0, total: 0 }
+      };
+    }
+
+    this.time = jumpChartTime;
+    if (this.mode === 'paused') {
+      this.pausedTime = jumpChartTime;
+      this.audio.stopAll();
+    } else if (this.mode === 'playing' || this.mode === 'resuming') {
+      this.mode = 'playing';
+      this.startPerf = performance.now() - jumpChartTime;
+      this.cb.onCountdown('');
+      this.audio.stopAll();
+      this._syncAudioSchedule();
+    }
+    this.cb.onHud(this.getHudSnapshot());
   }
 
   pause() {
@@ -226,12 +431,16 @@ export class GameEngine {
     }
     for (const sec of this.chart.sections) {
       sec.time = remap(sec.time);
-      sec.effectiveBpm = Math.round(cfg.bpm * safeNew);
+      const baseBpm = this.chart.isCustom ? (this.chart.baseBpm || cfg.bpm) : cfg.bpm;
+      sec.effectiveBpm = Math.round(baseBpm * safeNew);
     }
     this.chart.stepMs *= scale;
     this.chart.beatMs *= scale;
-    this.chart.effectiveBpm = cfg.bpm * safeNew;
+    this.chart.effectiveBpm = (this.chart.isCustom ? (this.chart.baseBpm || cfg.bpm) : cfg.bpm) * safeNew;
     this.chart.start = remap(this.chart.start);
+    if (this.chart.isCustom && Number.isFinite(this.chart.leadInMs)) {
+      this.chart.leadInMs = remap(this.chart.leadInMs);
+    }
     this.chart.nextCursor = remap(this.chart.nextCursor);
     this.chart.end = remap(this.chart.end);
 
@@ -268,18 +477,26 @@ export class GameEngine {
     const idx = this.chart.notes.findIndex((n) => n.time >= this.time);
     this.nextAudioNoteIdx = idx < 0 ? this.chart.notes.length : idx;
     this.nextMetronomeBeat = Math.max(0, Math.ceil((this.time - this.chart.start) / this.chart.beatMs));
+
+    if (this.chart.isCustom && this.chart.hasAudioTrack && this.audio.trackBuffer) {
+      const songSec = ((this.time - (this.chart.leadInMs ?? 0)) * (this.currentRate || 1.0)) / 1000;
+      this.audio.startTrack(songSec, this.currentRate || 1.0, this.cfg);
+    }
   }
 
   _scheduleAudio() {
     if (this.mode !== 'playing' || !this.chart || !this.audio.ctx) return;
 
-    while (
-      this.nextAudioNoteIdx < this.chart.notes.length &&
-      this.chart.notes[this.nextAudioNoteIdx].time < this.time + 160
-    ) {
-      const n = this.chart.notes[this.nextAudioNoteIdx++];
-      if (n.time >= this.time - 30) {
-        this.audio.playMusicNote(n, this.audioOrigin + n.time / 1000, this.chart.stepMs, this.cfg);
+    const useRealTrack = Boolean(this.chart.isCustom && this.chart.hasAudioTrack && this.audio.trackBuffer);
+    if (!useRealTrack) {
+      while (
+        this.nextAudioNoteIdx < this.chart.notes.length &&
+        this.chart.notes[this.nextAudioNoteIdx].time < this.time + 160
+      ) {
+        const n = this.chart.notes[this.nextAudioNoteIdx++];
+        if (n.time >= this.time - 30) {
+          this.audio.playMusicNote(n, this.audioOrigin + n.time / 1000, this.chart.stepMs, this.cfg);
+        }
       }
     }
 
@@ -647,7 +864,13 @@ export class GameEngine {
     const comboScore = (this.maxCombo / total) * 8000000;
     const score9 = Math.min(100000000, Math.round(judgeScore + comboScore));
     const acc = this.resolvedCount ? (this.scoreAcc / this.resolvedCount) * 100 : 100;
-    const progress = this.chart?.end ? Math.min(100, (this.time / this.chart.end) * 100) : 0;
+    const progress = this.chart?.isCustom
+      ? this.chart.baseDurationMs
+        ? Math.max(0, Math.min(100, (this.getSongTimeMs() / this.chart.baseDurationMs) * 100))
+        : 0
+      : this.chart?.end
+        ? Math.min(100, (this.time / this.chart.end) * 100)
+        : 0;
 
     let section = this.chart?.sections[0] || null;
     if (this.chart?.sections?.length) {
@@ -676,13 +899,19 @@ export class GameEngine {
       errors: this.errors,
       typeStats: this.typeStats,
       judged: this.resolvedCount,
-      totalJudgements: total
+      totalJudgements: total,
+      isCustom: Boolean(this.chart?.isCustom),
+      songTimeMs: this.getSongTimeMs(),
+      songDurationMs: this.getSongDurationMs(),
+      abLoop: { ...this.abLoop }
     };
   }
 
   _updateSkyNotes(dtSec) {
     this.skyHolding = false;
-    if (!this.chart?.skyNotes?.length || this.cfg?.playMode !== 'full') return;
+    const skyActive =
+      this.cfg?.playMode === 'full' || (this.cfg?.playMode === 'custom' && this.cfg?.customEnableSky !== false);
+    if (!this.chart?.skyNotes?.length || !skyActive) return;
 
     const judgeTime = this.time - (this.cfg?.offset ?? 0);
     const maxWin = this.cfg.windows.at(-1)?.end ?? 100;
@@ -728,9 +957,10 @@ export class GameEngine {
         const swiped = auto
           ? err >= -10
           : this._checkSkyFlickSwipe(sn.dir, sn.x, sn.halfWidth || 0.32);
-        if (!sn.headJudged && err >= -75 && err <= maxWin && swiped) {
+        if (!sn.headJudged && err >= -110 && err <= maxWin && swiped) {
           sn.headJudged = true;
-          sn.state = 'done';
+          sn.state = 'hit';
+          sn.hitAtPerf = performance.now();
           // Reset swipe buffer anchor to current position so one flick doesn't double-trigger a later flick
           this.skyMoveHistory = [{ t: performance.now(), x: this.skyCursorX }];
           const winIdx = Math.abs(err) <= 55 ? 0 : Math.min(1, this.cfg.windows.length - 1);
@@ -773,10 +1003,8 @@ export class GameEngine {
           hudDirty = true;
         }
       } else if (sn.kind === 'skyHold') {
-        const totalDur = Math.max(1, sn.endTime - sn.time);
-        const f = Math.max(0, Math.min(1, (judgeTime - sn.time) / totalDur));
         const cx = sampleSkyHoldX(sn, judgeTime);
-        const hw = (sn.halfWidth ?? 0.3) + ((sn.endHalfWidth ?? sn.halfWidth ?? 0.3) - (sn.halfWidth ?? 0.3)) * f;
+        const hw = sampleSkyHoldHalfWidth(sn, judgeTime);
         const inside = auto || Math.abs(this.skyCursorX - cx) <= hw + catchMargin;
 
         if (!sn.headJudged) {
@@ -887,8 +1115,20 @@ export class GameEngine {
         this.cb.onCountdown('');
       }
 
+      // Custom chart A-B segment loop
+      if (
+        this.chart.isCustom &&
+        this.abLoop.a !== null &&
+        this.abLoop.b !== null &&
+        this.abLoop.b > this.abLoop.a + 400 &&
+        this.getSongTimeMs() >= this.abLoop.b
+      ) {
+        this.seekToSongMs(this.abLoop.a, { preRollMs: 900 });
+        return;
+      }
+
       // Seamless endless loop: append next cycle well before horizon runs out (ZERO countdown / ZERO gap!)
-      if (cfg.loopMode && this.time > this.chart.nextCursor - 5500) {
+      if (!this.chart.isCustom && cfg.loopMode && this.time > this.chart.nextCursor - 5500) {
         appendChartCycle(this.chart, cfg);
         // Prune very old finished notes so long endless sessions stay lightweight
         if (this.chart.notes.length > 600) {
@@ -906,6 +1146,11 @@ export class GameEngine {
             this.nextAudioNoteIdx = Math.max(0, this.nextAudioNoteIdx - dropCount);
           }
         }
+      }
+
+      if (this.chart.isCustom && cfg.loopMode && this.time > this.chart.end + Math.max(0, cfg.offset)) {
+        this.seekToSongMs(0, { preRollMs: 0, resetStats: false });
+        return;
       }
 
       if (!cfg.loopMode && this.time > this.chart.end + Math.max(0, cfg.offset)) {

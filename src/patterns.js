@@ -144,18 +144,47 @@ export function sampleSkyHoldX(skyNote, t) {
   if (t <= nodes[0].time) return nodes[0].x;
   const last = nodes[nodes.length - 1];
   if (t >= last.time) return last.x;
+  const linear = nodes.length > 3;
   for (let i = 0; i < nodes.length - 1; i++) {
     const a = nodes[i];
     const b = nodes[i + 1];
     if (t >= a.time && t <= b.time) {
       const span = Math.max(1, b.time - a.time);
       const u = (t - a.time) / span;
-      // Smoothstep S-curve interpolation for authentic In Falsus Field ribbons
-      const s = u * u * (3 - 2 * u);
+      const s = linear ? u : u * u * (3 - 2 * u);
       return a.x + (b.x - a.x) * s;
     }
   }
   return last.x;
+}
+
+/**
+ * Sample halfWidth (in normalized sky units) along a Sky Hold's control nodes at time t.
+ */
+export function sampleSkyHoldHalfWidth(skyNote, t) {
+  const nodes = skyNote.nodes;
+  const hw0 = skyNote.halfWidth ?? 0.3;
+  const hw1 = skyNote.endHalfWidth ?? hw0;
+  if (!nodes || nodes.length < 2 || nodes[0].halfWidth === undefined) {
+    const dur = Math.max(1, (skyNote.endTime ?? 0) - (skyNote.time ?? 0));
+    const f = Math.max(0, Math.min(1, (t - (skyNote.time ?? 0)) / dur));
+    return hw0 + (hw1 - hw0) * f;
+  }
+  if (t <= nodes[0].time) return nodes[0].halfWidth;
+  const last = nodes[nodes.length - 1];
+  if (t >= last.time) return last.halfWidth ?? hw1;
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const a = nodes[i];
+    const b = nodes[i + 1];
+    if (t >= a.time && t <= b.time) {
+      const span = Math.max(1, b.time - a.time);
+      const u = (t - a.time) / span;
+      const aw = a.halfWidth ?? hw0;
+      const bw = b.halfWidth ?? aw;
+      return aw + (bw - aw) * u;
+    }
+  }
+  return last.halfWidth ?? hw1;
 }
 
 /**

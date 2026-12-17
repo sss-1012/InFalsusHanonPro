@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { sampleSkyHoldX } from './patterns.js';
+import { sampleSkyHoldHalfWidth, sampleSkyHoldX } from './patterns.js';
 
 export const CENTER_LANE_WIDTH = 1.14;
 export const CENTER_HALF_W = CENTER_LANE_WIDTH * 2;
@@ -767,7 +767,8 @@ export class StageRenderer {
     this.scene.fog = new THREE.FogExp2('#060912', 0.0075);
 
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 400);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(0x060912, 1);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.domElement.style.touchAction = 'none';
     container.append(this.renderer.domElement);
@@ -871,6 +872,16 @@ export class StageRenderer {
 
   getWingRad(cfg) {
     return cfg.slope === 0 ? 0 : THREE.MathUtils.degToRad(cfg.wingAngle);
+  }
+
+  setHasCustomBg(active) {
+    if (active) {
+      this.scene.background = null;
+      this.renderer.setClearColor(0x000000, 0);
+    } else {
+      this.scene.background = new THREE.Color('#060912');
+      this.renderer.setClearColor(0x060912, 1);
+    }
   }
 
   getLineZ(cfg) {
@@ -1112,8 +1123,8 @@ export class StageRenderer {
       this.stageGroup.add(line);
     }
 
-    // ======================== Upper Sky Area (Full Mode Only — Authentic In Falsus Field & Flick) ========================
-    if (cfg.playMode === 'full') {
+    // ======================== Upper Sky Area (Full Mode & Custom Mode with Sky — Authentic In Falsus Field & Flick) ========================
+    if (cfg.playMode === 'full' || (cfg.playMode === 'custom' && cfg.customEnableSky !== false)) {
       const skyLen = nearZ - farZ;
       const skyMidZ = (farZ + nearZ) * 0.5;
 
@@ -1618,7 +1629,7 @@ export class StageRenderer {
   _createSkyNoteMesh(sn) {
     const group = new THREE.Group();
     if (sn.kind === 'skyHold') {
-      const segs = 12;
+      const segs = 48;
       const pos = new Float32Array((segs + 1) * 2 * 3);
       const uvs = new Float32Array((segs + 1) * 2 * 2);
       const indices = [];
@@ -1671,14 +1682,14 @@ export class StageRenderer {
     //   - Right Flick : Emerald-mint blade sweeping back-right
     // Zero vertical wall so dense streams NEVER block ground notes underneath!
     const isLeft = sn.dir === 'left';
-    const mat = isLeft ? this.matSkyFlick.left : this.matSkyFlick.right;
+    const bladeMat = (isLeft ? this.matSkyFlick.left : this.matSkyFlick.right).clone();
     const w = Math.max(2.15, (sn.halfWidth || 0.36) * 2.45 * SKY_HALF_W);
     const bladeDepth = Math.max(4.6, Math.min(6.4, w * 1.75));
 
     const holder = new THREE.Group();
 
     // Flat horizontal swept blade lying directly on the sky plane, extending backward (-Z) from timing edge z=0
-    const blade = new THREE.Mesh(this.geoUnitPlane, mat);
+    const blade = new THREE.Mesh(this.geoUnitPlane, bladeMat);
     blade.rotation.x = -Math.PI / 2;
     blade.scale.set(w, bladeDepth, 1);
     blade.position.set(0, 0.028, -bladeDepth * 0.5);
@@ -1698,7 +1709,15 @@ export class StageRenderer {
 
     group.add(holder);
     this.notesGroup.add(group);
-    return { kind: 'skyFlick', group, bar: holder, capMat: baseMat };
+    return {
+      kind: 'skyFlick',
+      group,
+      bar: holder,
+      bladeMat,
+      bladeBaseOpacity: bladeMat.opacity,
+      capMat: baseMat,
+      capBaseOpacity: baseMat.opacity
+    };
   }
 
   removeSkyNoteMesh(key) {
@@ -1711,6 +1730,7 @@ export class StageRenderer {
       if (entry.mat.map) entry.mat.map.dispose();
       entry.mat.dispose();
     }
+    if (entry.bladeMat) entry.bladeMat.dispose();
     if (entry.capMat) entry.capMat.dispose();
     if (entry.tipMat) entry.tipMat.dispose();
     this.skyNoteMeshes.delete(key);
@@ -1719,14 +1739,17 @@ export class StageRenderer {
   _updateSkyHoldGeometry(entry, xAt, hwAt, zAt, isActivelyHeld, isDropped, nowSec, showHead) {
     const { geo, mat, headCap, segs } = entry;
     const pos = geo.attributes.position.array;
+    const uvs = geo.attributes.uv.array;
     let totalLen = 0;
     let prevZ = zAt(0);
+    const cumLen = new Float32Array(segs + 1);
     for (let i = 0; i <= segs; i++) {
       const u = i / segs;
       const cx = xAt(u) * SKY_HALF_W;
       const hw = Math.max(0.28, hwAt(u) * SKY_HALF_W);
       const z = zAt(u);
       if (i > 0) totalLen += Math.abs(z - prevZ);
+      cumLen[i] = totalLen;
       prevZ = z;
       const base = i * 6;
       pos[base + 0] = cx - hw;
@@ -1736,7 +1759,14 @@ export class StageRenderer {
       pos[base + 4] = SKY_Y + 0.015;
       pos[base + 5] = z;
     }
+    const normLen = Math.max(0.001, totalLen);
+    for (let i = 0; i <= segs; i++) {
+      const v = cumLen[i] / normLen;
+      uvs[i * 4 + 1] = v;
+      uvs[i * 4 + 3] = v;
+    }
     geo.attributes.position.needsUpdate = true;
+    geo.attributes.uv.needsUpdate = true;
     geo.computeBoundingSphere();
 
     headCap.visible = showHead;
@@ -1908,16 +1938,22 @@ export class StageRenderer {
     const activeKeys = new Set();
 
     if (state.mode === 'setup' && state.preview) {
-      const { events, totalSteps } = state.preview;
+      const isMs = Boolean(state.preview.isMs);
+      const events = state.preview.events || [];
       const stepMs = ((60000 / cfg.bpm) * 4) / cfg.division;
-      const cycleMs = Math.max(1200, totalSteps * stepMs);
+      const cycleMs = isMs
+        ? Math.max(2000, state.preview.cycleMs || 12000)
+        : Math.max(1200, (state.preview.totalSteps || 16) * stepMs);
       const loopTime = performance.now() % cycleMs;
+      const maxCycle = isMs ? 1 : 3;
 
-      for (let cycle = -1; cycle <= 3; cycle++) {
+      for (let cycle = -1; cycle <= maxCycle; cycle++) {
         for (let idx = 0; idx < events.length; idx++) {
           const ev = events[idx];
-          const headDt = (cycle * cycleMs + ev.step * stepMs - loopTime) / 1000;
-          const tailDt = headDt + (ev.lenSteps * stepMs) / 1000;
+          const headDt = isMs
+            ? (cycle * cycleMs + ev.timeMs - loopTime) / 1000
+            : (cycle * cycleMs + ev.step * stepMs - loopTime) / 1000;
+          const tailDt = headDt + (isMs ? (ev.durMs || 0) / 1000 : (ev.lenSteps * stepMs) / 1000);
           const zHead = this.timeToZ(headDt, cfg);
           const zTail = this.timeToZ(tailDt, cfg);
 
@@ -1936,7 +1972,7 @@ export class StageRenderer {
           this._positionNoteEntry(entry, ev, clampedHead, clampedTail, zHead >= lineZ && ev.isHold, false, nowSec, lineZ, farZ);
         }
       }
-    } else if (state.chart) {
+    } else if (state.mode !== 'setup' && state.chart) {
       const et = state.time;
       for (const note of state.chart.notes) {
         // Keep missed/dropped holds visible until their tail scrolls completely off-screen
@@ -1990,20 +2026,26 @@ export class StageRenderer {
       }
     }
 
-    // 5. Sync Sky Note Meshes (Full Mode BETA: Sky Sliders & Sky Hold Ribbons)
+    // 5. Sync Sky Note Meshes (Full Mode BETA & Custom Mode with Sky: Sky Sliders & Sky Hold Ribbons)
     const activeSkyKeys = new Set();
-    if (cfg.playMode === 'full') {
+    if (cfg.playMode === 'full' || (cfg.playMode === 'custom' && cfg.customEnableSky !== false)) {
       if (state.mode === 'setup' && state.preview?.skyEvents?.length) {
-        const { skyEvents, totalSteps } = state.preview;
+        const isMs = Boolean(state.preview.isMs);
+        const skyEvents = state.preview.skyEvents;
         const stepMs = ((60000 / cfg.bpm) * 4) / cfg.division;
-        const cycleMs = Math.max(1200, totalSteps * stepMs);
+        const cycleMs = isMs
+          ? Math.max(2000, state.preview.cycleMs || 12000)
+          : Math.max(1200, (state.preview.totalSteps || 16) * stepMs);
         const loopTime = performance.now() % cycleMs;
+        const maxCycle = isMs ? 1 : 2;
 
-        for (let cycle = -1; cycle <= 2; cycle++) {
+        for (let cycle = -1; cycle <= maxCycle; cycle++) {
           for (let idx = 0; idx < skyEvents.length; idx++) {
             const ev = skyEvents[idx];
-            const headDt = (cycle * cycleMs + ev.step * stepMs - loopTime) / 1000;
-            const tailDt = headDt + ((ev.lenSteps || 0) * stepMs) / 1000;
+            const headDt = isMs
+              ? (cycle * cycleMs + ev.timeMs - loopTime) / 1000
+              : (cycle * cycleMs + ev.step * stepMs - loopTime) / 1000;
+            const tailDt = headDt + (isMs ? (ev.durMs || 0) / 1000 : ((ev.lenSteps || 0) * stepMs) / 1000);
             const zHead = this.timeToZ(headDt, cfg);
             const zTail = this.timeToZ(tailDt, cfg);
             if (zHead < farZ + 0.5 || zTail > lineZ + 0.1) continue;
@@ -2016,20 +2058,50 @@ export class StageRenderer {
               this.skyNoteMeshes.set(key, entry);
             }
             if (ev.kind === 'skyHold') {
+              const horizonSec = Math.max(10, cfg.farDistance + lineZ) / Math.max(1, cfg.speed);
               const dt0 = Math.max(0, headDt);
-              const dt1 = Math.max(dt0 + 0.01, tailDt);
+              const dt1 = Math.max(dt0 + 0.01, Math.min(tailDt, horizonSec));
               const spanDt = Math.max(0.01, tailDt - headDt);
               const x0 = ev.x ?? 0;
               const x1 = ev.xEnd ?? x0;
-              const hw = ev.halfWidth ?? 0.3;
+              const hw0 = ev.halfWidth ?? 0.3;
+              const hw1 = ev.endHalfWidth ?? hw0;
+              const nodes = ev.nodes?.length >= 2 ? ev.nodes : null;
+              const sampleNodeField = (tMs, field, fallback) => {
+                if (!nodes) return fallback;
+                if (tMs <= nodes[0].timeMs) return nodes[0][field];
+                const last = nodes[nodes.length - 1];
+                if (tMs >= last.timeMs) return last[field];
+                for (let k = 0; k < nodes.length - 1; k++) {
+                  const a = nodes[k];
+                  const b = nodes[k + 1];
+                  if (tMs >= a.timeMs && tMs <= b.timeMs) {
+                    const u = (tMs - a.timeMs) / Math.max(1, b.timeMs - a.timeMs);
+                    return a[field] + (b[field] - a[field]) * u;
+                  }
+                }
+                return last[field];
+              };
               this._updateSkyHoldGeometry(
                 entry,
                 (u) => {
                   const dt = dt0 + (dt1 - dt0) * u;
+                  if (nodes) {
+                    const tMs = ev.timeMs + (dt - headDt) * 1000;
+                    return sampleNodeField(tMs, 'x', x0);
+                  }
                   const frac = Math.max(0, Math.min(1, (dt - headDt) / spanDt));
                   return x0 + (x1 - x0) * frac;
                 },
-                () => hw,
+                (u) => {
+                  const dt = dt0 + (dt1 - dt0) * u;
+                  if (nodes) {
+                    const tMs = ev.timeMs + (dt - headDt) * 1000;
+                    return sampleNodeField(tMs, 'halfWidth', hw0);
+                  }
+                  const frac = Math.max(0, Math.min(1, (dt - headDt) / spanDt));
+                  return hw0 + (hw1 - hw0) * frac;
+                },
                 (u) => Math.max(farZ, Math.min(lineZ, this.timeToZ(dt0 + (dt1 - dt0) * u, cfg))),
                 headDt <= 0,
                 false,
@@ -2041,16 +2113,23 @@ export class StageRenderer {
             }
           }
         }
-      } else if (state.chart?.skyNotes?.length) {
+      } else if (state.mode !== 'setup' && state.chart?.skyNotes?.length) {
         const et = state.time;
+        const nowPerf = performance.now();
         for (const sn of state.chart.skyNotes) {
           if (sn.state === 'done' && !(sn.kind === 'skyHold' && sn.dropped)) continue;
+          if (sn.state === 'hit') {
+            if (nowPerf - (sn.hitAtPerf || 0) >= 150) {
+              sn.state = 'done';
+              continue;
+            }
+          }
           const headDt = (sn.time - et) / 1000;
           const tailDt = (sn.endTime - et) / 1000;
           const zHeadRaw = this.timeToZ(headDt, cfg);
           const zTailRaw = this.timeToZ(tailDt, cfg);
           if (zHeadRaw < farZ + 0.5) break;
-          if (zTailRaw > nearCullZ) continue;
+          if (sn.state !== 'hit' && zTailRaw > nearCullZ) continue;
 
           const key = `sky-${sn.uid}`;
           activeSkyKeys.add(key);
@@ -2063,23 +2142,17 @@ export class StageRenderer {
           if (sn.kind === 'skyHold') {
             const isActivelyHeld = sn.state === 'holding';
             const isDropped = sn.state === 'dropped' || (sn.state === 'done' && sn.dropped);
+            const horizonMs = (Math.max(10, cfg.farDistance + lineZ) / Math.max(1, cfg.speed)) * 1000;
             const tStartVis = isActivelyHeld ? Math.max(sn.time, et) : sn.time;
-            const tEndVis = sn.endTime;
+            const tEndVis = Math.min(sn.endTime, et + horizonMs);
             if (tEndVis <= tStartVis) {
               activeSkyKeys.delete(key);
               continue;
             }
-            const hw0 = sn.halfWidth ?? 0.3;
-            const hw1 = sn.endHalfWidth ?? hw0;
-            const totalDur = Math.max(1, sn.endTime - sn.time);
             this._updateSkyHoldGeometry(
               entry,
               (u) => sampleSkyHoldX(sn, tStartVis + (tEndVis - tStartVis) * u),
-              (u) => {
-                const t = tStartVis + (tEndVis - tStartVis) * u;
-                const f = Math.max(0, Math.min(1, (t - sn.time) / totalDur));
-                return hw0 + (hw1 - hw0) * f;
-              },
+              (u) => sampleSkyHoldHalfWidth(sn, tStartVis + (tEndVis - tStartVis) * u),
               (u) => {
                 const dt = (tStartVis + (tEndVis - tStartVis) * u - et) / 1000;
                 return Math.max(farZ, Math.min(nearCullZ, this.timeToZ(dt, cfg)));
@@ -2090,7 +2163,22 @@ export class StageRenderer {
               zHeadRaw <= nearCullZ && !isActivelyHeld
             );
           } else {
-            entry.bar.position.set((sn.x ?? 0) * SKY_HALF_W, SKY_Y, Math.min(zHeadRaw, nearCullZ));
+            if (sn.state === 'hit') {
+              const p = Math.max(0, Math.min(1, (nowPerf - (sn.hitAtPerf || nowPerf)) / 150));
+              const ease = 1 - Math.pow(1 - p, 3);
+              const dirSign = sn.dir === 'left' ? -1 : 1;
+              const slideX = (sn.x ?? 0) * SKY_HALF_W + dirSign * ease * 1.95;
+              const zPos = Math.min(zHeadRaw, lineZ);
+              entry.bar.position.set(slideX, SKY_Y + ease * 0.22, zPos);
+              entry.bar.scale.set(1 + ease * 0.28, 1, 1 - ease * 0.25);
+              if (entry.bladeMat) entry.bladeMat.opacity = (entry.bladeBaseOpacity ?? 0.96) * (1 - ease);
+              if (entry.capMat) entry.capMat.opacity = (entry.capBaseOpacity ?? 0.96) * (1 - ease);
+            } else {
+              entry.bar.position.set((sn.x ?? 0) * SKY_HALF_W, SKY_Y, Math.min(zHeadRaw, nearCullZ));
+              entry.bar.scale.set(1, 1, 1);
+              if (entry.bladeMat) entry.bladeMat.opacity = entry.bladeBaseOpacity ?? 0.96;
+              if (entry.capMat) entry.capMat.opacity = entry.capBaseOpacity ?? 0.96;
+            }
           }
         }
       }

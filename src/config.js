@@ -49,6 +49,19 @@ export const PTT_TIERS = [
 
 export const PTT_TIER_MAP = Object.fromEntries(PTT_TIERS.map((t) => [t.id, t]));
 
+export const BG_PRESETS = [
+  { id: 'none', label: '默认深空', url: null },
+  { id: 'mindscape-dark', label: '心象深空', url: './backgrounds/mindscape-dark.jpg' },
+  { id: 'mindscape-dusk', label: '心象暮光', url: './backgrounds/mindscape-dusk.jpg' },
+  { id: 'chaos-boss', label: '混沌魔王殿', url: './backgrounds/chaos-boss.jpg' },
+  { id: 'chronophobia', label: 'Chronophobia', url: './backgrounds/chronophobia.jpg' },
+  { id: 'leviathan', label: 'code:Leviathan', url: './backgrounds/leviathan.jpg' },
+  { id: 'phylaxron', label: 'PhylaXron', url: './backgrounds/phylaxron.jpg' },
+  { id: 'space-positive', label: '星海光域', url: './backgrounds/space-positive.jpg' },
+  { id: 'room-nia', label: 'Nia 房间', url: './backgrounds/room-nia.jpg' },
+  { id: 'jacket', label: '跟随自制谱曲绘', url: null }
+];
+
 export const VIEW_PRESETS = {
   classic: {
     label: '经典视角',
@@ -71,7 +84,9 @@ export const VIEW_PRESETS = {
 };
 
 export const DEFAULTS = {
-  playMode: 'keyboard', // 'keyboard' (6K only) | 'full' (6K + Mouse Sky Flick & Sky Hold)
+  playMode: 'keyboard', // 'keyboard' (6K only) | 'full' (6K + Mouse Sky) | 'custom' (In Falsus Community Chart Import BETA)
+  customEnableSky: true,
+  customAudioOffset: 0,
   mouseSensitivity: 1.5,
   hideCursor: true,
   selectedId: 'chronomia3',
@@ -88,6 +103,9 @@ export const DEFAULTS = {
   farDistance: VIEW_PRESETS.classic.farDistance,
   approachCurve: VIEW_PRESETS.classic.approachCurve,
   viewPreset: 'classic',
+  bgPreset: 'mindscape-dark',
+  bgDim: 55,
+  bgBlur: 2,
   showSideDecor: true,
   hitEffects: true,
   mirror: false,

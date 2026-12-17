@@ -7,6 +7,10 @@
   <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
+  <div id="stage-bg" aria-hidden="true">
+    <div id="stage-bg-img"></div>
+    <div id="stage-bg-scrim"></div>
+  </div>
   <div id="stage"></div>
 
   <header id="topbar">
@@ -48,8 +52,12 @@
           <small>6K 地面+翼轨</small>
         </button>
         <button id="mode-full" class="mode-btn" data-mode="full">
-          <span>完整模式 <em class="beta-tag">BETA</em></span>
-          <small>6K + 鼠标天键/长条</small>
+          <span>完整模式</span>
+          <small>6K + 鼠标天键</small>
+        </button>
+        <button id="mode-custom" class="mode-btn" data-mode="custom">
+          <span>谱面导入 <em class="beta-tag">BETA</em></span>
+          <small>自制谱 + 拖进度</small>
         </button>
       </div>
       <div id="beta-invite-bar" class="beta-invite-bar" hidden>
@@ -68,8 +76,9 @@
       </div>
 
       <div class="settings-scroll">
-        <!-- TAB 1: PTT 分级与专项技巧 -->
+        <!-- TAB 1: PTT 分级与专项技巧 / 社区自制谱导入 -->
         <section id="tab-chart" class="tab-content">
+          <div id="builtin-chart-panel">
           <div class="section-heading">
             <h2>PTT 分级（红框 → 三星）</h2>
             <span class="hint-chip">安小璃定数 10.0–16.0</span>
@@ -112,6 +121,82 @@
           <div class="field">
             <span>音符时值</span>
             <div id="division" class="segmented"></div>
+          </div>
+          </div>
+
+          <!-- CUSTOM CHART IMPORT PANEL (BETA) -->
+          <div id="custom-chart-panel" hidden>
+            <div class="section-heading">
+              <h2>In Falsus 社区自制谱导入</h2>
+              <span class="hint-chip">本地解析 · BETA</span>
+            </div>
+
+            <div id="custom-dropzone" class="custom-dropzone" tabindex="0">
+              <div class="cdz-icon">⬆</div>
+              <strong>拖拽或选择社区自制谱包 / 文件</strong>
+              <p>支持 <code>.10no</code>（Chartbox）/ <code>.falsum</code> / <code>.zip</code> 压缩包、含 <code>if</code> / <code>infalsus.studio.json</code> 曲目文件夹，或明文 <code>.spc</code> / <code>.json</code> + 音频</p>
+              <div class="cdz-actions">
+                <button id="custom-pick-files" type="button" class="mini-btn">选择文件 / .10no / .falsum</button>
+                <button id="custom-pick-folder" type="button" class="mini-btn">选择曲目文件夹</button>
+              </div>
+              <input id="custom-file-input" type="file" multiple accept=".10no,.falsum,.zip,.spc,.json,.ogg,.mp3,.wav,.flac,.m4a,.png,.jpg,.jpeg,.webp,audio/*" hidden />
+              <input id="custom-folder-input" type="file" webkitdirectory directory multiple hidden />
+            </div>
+
+            <div id="custom-import-msg" class="custom-import-msg" role="status" aria-live="polite" hidden></div>
+
+            <div id="custom-song-card" class="custom-song-card" hidden>
+              <div class="csc-head">
+                <img id="custom-jacket" class="csc-jacket" alt="曲绘" hidden />
+                <div class="csc-info">
+                  <div class="csc-title-row">
+                    <span id="custom-format-badge" class="mini-badge">FALSUM</span>
+                    <strong id="custom-title">未加载谱面</strong>
+                  </div>
+                  <div id="custom-meta" class="csc-meta">—</div>
+                  <div id="custom-stats" class="csc-stats">—</div>
+                </div>
+              </div>
+
+              <div id="custom-diff-wrap" class="csc-diff-wrap" hidden>
+                <span class="csc-label">难度选择</span>
+                <div id="custom-diff-list" class="segmented"></div>
+              </div>
+
+              <div class="csc-audio-row">
+                <span id="custom-audio-status" class="csc-audio-status">未检测到音频（将使用内置合成音）</span>
+                <button id="custom-pick-audio" type="button" class="mini-btn">导入/替换音频</button>
+                <input id="custom-audio-input" type="file" accept=".ogg,.mp3,.wav,.flac,.m4a,audio/*" hidden />
+              </div>
+
+              <div class="csc-start-row">
+                <div class="csc-start-head">
+                  <span>开局起始位置（也可在游玩/暂停时拖动进度条）</span>
+                  <strong><em id="custom-start-val">0:00</em> / <em id="custom-total-val">0:00</em></strong>
+                </div>
+                <input id="custom-start-range" type="range" min="0" max="1000" step="100" value="0" />
+              </div>
+
+              <div class="grid2 mt-10">
+                <label class="chip-toggle">
+                  <input id="customEnableSky" type="checkbox" checked />
+                  <span>启用鼠标天键</span>
+                </label>
+                <label class="csc-offset-field">
+                  <span>音频偏移</span>
+                  <input id="customAudioOffset" type="number" min="-1000" max="1000" step="5" value="0" />
+                  <em>ms</em>
+                </label>
+              </div>
+            </div>
+
+            <div id="custom-saved-wrap" class="custom-saved-wrap" hidden>
+              <div class="section-heading mt-14">
+                <h2>已导入谱面库（本地自动保存）</h2>
+                <span id="custom-saved-count">0 首</span>
+              </div>
+              <div id="custom-saved-list" class="custom-saved-list"></div>
+            </div>
           </div>
 
           <div class="toggle-chips mt-14">
@@ -185,6 +270,31 @@
         <!-- TAB 2: 视角视觉 -->
         <section id="tab-visual" class="tab-content" hidden>
           <div class="section-heading">
+            <h2>自定义背景图片</h2>
+            <button id="bg-upload-btn" type="button" class="mini-btn">上传本地图片</button>
+            <input id="bg-upload-input" type="file" accept="image/*" hidden />
+          </div>
+          <div id="bg-presets" class="bg-preset-grid"></div>
+
+          <div class="field">
+            <div class="slider-heading">
+              <label for="bgDim">背景暗化（防干扰读谱）</label>
+              <output id="bgDim-value">55%</output>
+              <button data-default="bgDim" class="default-button">默认</button>
+            </div>
+            <input id="bgDim" type="range" min="0" max="95" step="1" />
+          </div>
+
+          <div class="field">
+            <div class="slider-heading">
+              <label for="bgBlur">背景模糊</label>
+              <output id="bgBlur-value">2 px</output>
+              <button data-default="bgBlur" class="default-button">默认</button>
+            </div>
+            <input id="bgBlur" type="range" min="0" max="20" step="1" />
+          </div>
+
+          <div class="section-heading mt-14">
             <h2>轨道视角预设</h2>
             <span class="hint-chip">还原游戏透视</span>
           </div>
@@ -483,6 +593,23 @@
     </div>
 
     <div id="combo"></div>
+    <div id="custom-scrubber" class="custom-scrubber" hidden>
+      <button id="scrub-back-5" class="scrub-btn" type="button" title="后退 5 秒">−5s</button>
+      <span id="scrub-cur-time" class="scrub-time">0:00</span>
+      <div id="scrub-track" class="scrub-track" role="slider" aria-label="谱面进度条" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="scrub-ab-range" class="scrub-ab-range" hidden></div>
+        <div id="scrub-fill" class="scrub-fill"></div>
+        <div id="scrub-thumb" class="scrub-thumb"></div>
+        <div id="scrub-tooltip" class="scrub-tooltip" hidden>0:00</div>
+      </div>
+      <span id="scrub-total-time" class="scrub-time">0:00</span>
+      <button id="scrub-fwd-5" class="scrub-btn" type="button" title="快进 5 秒">+5s</button>
+      <div class="scrub-ab-group">
+        <button id="scrub-set-a" class="scrub-btn" type="button" title="设当前位置为区间起点 A">设 A</button>
+        <button id="scrub-set-b" class="scrub-btn" type="button" title="设当前位置为区间终点 B 并循环">设 B</button>
+        <button id="scrub-clear-ab" class="scrub-btn" type="button" title="清除 A-B 区间循环" hidden>清 AB</button>
+      </div>
+    </div>
     <div id="progress"><div></div></div>
   </div>
 
@@ -507,13 +634,13 @@
     </div>
   </div>
 
-  <!-- FULL MODE BETA INVITE MODAL -->
+  <!-- CUSTOM CHART IMPORT BETA INVITE MODAL -->
   <div id="beta-modal" class="mobile-notice" hidden role="dialog" aria-modal="true" aria-labelledby="beta-modal-title">
     <div class="mobile-notice-card beta-modal-card">
-      <span class="eyebrow">FULL MODE · BETA ACCESS</span>
-      <h2 id="beta-modal-title">加入「完整模式」BETA 测试 <em class="beta-tag">BETA</em></h2>
+      <span class="eyebrow">CUSTOM CHART IMPORT · BETA ACCESS</span>
+      <h2 id="beta-modal-title">加入「谱面导入」BETA 测试 <em class="beta-tag">BETA</em></h2>
       <p>
-        <strong>完整模式</strong>在原有 6K 键盘轨道基础上，新增与《In Falsus》本体相同的<strong>天空滑键（Sky Slider）</strong>与<strong>天空长条（Sky Hold）</strong>，提取自 126 首实谱真实天键轨迹，支持鼠标横滑接键与自动打歌跟轨演示！
+        <strong>谱面导入（自制谱模式）</strong>支持直接拖入社区 <code>.10no</code> / <code>.falsum</code> / <code>.zip</code> / <code>.spc</code> 谱面与音频，并支持<strong>底部进度条自由拖动</strong>与 A-B 区间循环，想练哪段直接打哪段！（<strong>完整模式</strong>现已面向所有玩家免费开放）
       </p>
 
       <div id="beta-redeem-panel">
@@ -550,21 +677,21 @@
         </div>
 
         <div class="mobile-notice-actions">
-          <button id="beta-cancel" class="text-button" type="button">暂不体验，继续键盘模式</button>
+          <button id="beta-cancel" class="text-button" type="button">暂不体验，继续免费模式</button>
         </div>
       </div>
 
       <div id="beta-success-panel" class="beta-success-panel" hidden>
-        <div class="beta-success-banner">已永久解锁「完整模式 BETA」！</div>
+        <div class="beta-success-banner">已永久解锁「谱面导入 BETA」！</div>
         <p class="mn-sub">
-          已为你生成一枚<strong>专属邀请码</strong>（一人一码，可分享给 1 位好友解锁完整模式）：
+          已为你生成一枚<strong>专属邀请码</strong>（一人一码，永久有效，可分享给 1 位好友解锁谱面导入 BETA）：
         </p>
         <div class="beta-new-key-box">
           <code id="beta-new-key-code"></code>
           <button id="beta-copy-new-key" class="secondary" type="button">复制分享文案</button>
         </div>
         <div class="mobile-notice-actions">
-          <button id="beta-enter-full" class="primary" type="button">立即进入完整模式 BETA</button>
+          <button id="beta-enter-full" class="primary" type="button">立即进入谱面导入 BETA</button>
         </div>
       </div>
     </div>

@@ -11,16 +11,29 @@ export class AudioEngine {
     this.hitGain = null;
     this.activeNodes = new Set();
     this.noiseBuffer = null;
+    this.trackBuffer = null;
+    this.trackSource = null;
+    this.trackGain = null;
   }
 
   ensureContext(cfg) {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AudioCtx();
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -10;
+      this.compressor.knee.value = 12;
+      this.compressor.ratio.value = 4;
+      this.compressor.attack.value = 0.003;
+      this.compressor.release.value = 0.12;
+      this.compressor.connect(this.ctx.destination);
+
       this.musicGain = this.ctx.createGain();
       this.hitGain = this.ctx.createGain();
-      this.musicGain.connect(this.ctx.destination);
-      this.hitGain.connect(this.ctx.destination);
+      this.trackGain = this.ctx.createGain();
+      this.trackGain.connect(this.musicGain);
+      this.musicGain.connect(this.compressor);
+      this.hitGain.connect(this.compressor);
       this._buildNoiseBuffer();
     }
     this.syncGains(cfg);
@@ -42,10 +55,90 @@ export class AudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.musicGain.gain.setValueAtTime(cfg.sound ? cfg.musicVolume : 0, now);
-    this.hitGain.gain.setValueAtTime(cfg.hitSound ? cfg.hitVolume : 0, now);
+    // Unified crisp punchy hit SFX gain across both imported song packs and built-in drills
+    this.hitGain.gain.setValueAtTime(cfg.hitSound ? cfg.hitVolume * 2.6 : 0, now);
+    if (this.trackGain) {
+      this.trackGain.gain.setValueAtTime(Math.min(0.55, (cfg.volume ?? 0.35) * 0.65), now);
+    }
+  }
+
+  async decodeTrack(bytes, cfg) {
+    if (!bytes || !bytes.length) {
+      this.trackBuffer = null;
+      if (cfg) this.syncGains(cfg);
+      return { buffer: null, durationMs: 0 };
+    }
+    await this.ensureContext(cfg);
+    const copy = bytes.slice().buffer;
+    const buffer = await this.ctx.decodeAudioData(copy);
+    this.trackBuffer = buffer;
+    if (cfg) this.syncGains(cfg);
+    return { buffer, durationMs: Math.round(buffer.duration * 1000) };
+  }
+
+  setTrackBuffer(buffer, cfg = null) {
+    this.trackBuffer = buffer || null;
+    if (cfg) this.syncGains(cfg);
+  }
+
+  stopTrack() {
+    if (this.trackSource) {
+      try {
+        this.trackSource.stop();
+      } catch {
+        // already stopped
+      }
+      try {
+        this.trackSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.trackSource = null;
+    }
+  }
+
+  startTrack(songSec, playRate = 1.0, cfg = null) {
+    this.stopTrack();
+    if (!this.ctx || !this.trackBuffer || !this.trackGain) return;
+    if (cfg) this.syncGains(cfg);
+    const safeRate = Math.max(0.25, Math.min(2.0, Number(playRate) || 1.0));
+    const dur = this.trackBuffer.duration;
+    if (songSec >= dur - 0.02) return;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.trackBuffer;
+    src.playbackRate.value = safeRate;
+    src.connect(this.trackGain);
+
+    const now = this.ctx.currentTime;
+    if (songSec < 0) {
+      // Wait until song time 0 arrives (in scaled wall-clock seconds)
+      const waitWallSec = Math.abs(songSec) / safeRate;
+      src.start(now + waitWallSec, 0);
+    } else {
+      src.start(now, songSec);
+    }
+    this.trackSource = src;
+    src.onended = () => {
+      if (this.trackSource === src) {
+        this.trackSource = null;
+      }
+      try {
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+  }
+
+  setTrackRate(playRate) {
+    if (!this.ctx || !this.trackSource) return;
+    const safeRate = Math.max(0.25, Math.min(2.0, Number(playRate) || 1.0));
+    this.trackSource.playbackRate.setValueAtTime(safeRate, this.ctx.currentTime);
   }
 
   stopAll() {
+    this.stopTrack();
     for (const node of this.activeNodes) {
       try {
         node.stop();
