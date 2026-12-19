@@ -1971,7 +1971,7 @@ function initModeAndBetaGate() {
 
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 14000);
+      const timer = setTimeout(() => ctrl.abort(), 20000);
       const res = await fetch(`${BETA_API_BASE}/api/redeem`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2000,9 +2000,16 @@ function initModeAndBetaGate() {
       redeemPanel.hidden = true;
       successPanel.hidden = false;
       syncModeUi();
-    } catch {
-      redeemMsg.textContent =
-        '连接邀请服务器失败（国内直连环境可能需要开启网络加速后重试，也可前往作者 B 站私信反馈）';
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        trackBetaEvent('beta/redeem-fail', 'BETA 邀请码兑换超时（20s）');
+        redeemMsg.textContent =
+          '验证请求超时（20 秒）：当前代理节点较慢，建议切换香港/新加坡/日本节点，或将代理临时切至「全局模式（Global）」后重试';
+      } else {
+        trackBetaEvent('beta/redeem-fail', 'BETA 邀请码连接服务器失败（网络/分流拦截）');
+        redeemMsg.textContent =
+          '无法连接验证服务器：请将代理临时切换至「全局模式（Global）」后重试（规则/分流模式及 Watt Toolkit 等单加速工具默认不会代理 .workers.dev 接口）';
+      }
     } finally {
       redeemBtn.disabled = false;
       redeemBtn.textContent = '兑换解锁';
